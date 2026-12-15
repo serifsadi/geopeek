@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 - YYYY-MM-DD
+## 1.0.0 - 2026-12-15
 
 - The Help menu opens Acknowledgements, the privacy policy, and the support page. Acknowledgements shows the bundled third-party notices as plain text. About GeoPeek shows one short centered credit. The full license text ships in the app as ThirdPartyNotices.txt.
 - Map attribution stays expanded. The compact control is left as MapLibre creates it.
