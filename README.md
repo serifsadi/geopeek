@@ -13,6 +13,12 @@
 </p>
 
 <p align="center">
+  <a href="https://apps.apple.com/app/id6839084436">
+    <img src=".github/images/mac-app-store-black-en.svg" height="40" alt="Download on the Mac App Store">
+  </a>
+</p>
+
+<p align="center">
   <a href=".github/images/quick_look_view.png">
     <img src=".github/images/quick_look_view.png" width="720" alt="GeoPeek Quick Look preview of a GeoJSON file in Finder">
   </a>
@@ -89,7 +95,7 @@ Download the latest `.dmg` from [Releases](https://github.com/serifsadi/geopeek/
 
 ### Mac App Store
 
-[Mac App Store](https://apps.apple.com/app/id6839084436). One-time purchase. GitHub Releases and Homebrew stay free.
+[Mac App Store](https://apps.apple.com/app/id6839084436). One-time purchase. If you'd like to support GeoPeek, this is the copy to buy. GitHub Releases and Homebrew stay free.
 
 ### Build from Source
 
