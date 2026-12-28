@@ -651,8 +651,8 @@ private func cleanPositions(_ value: Any?) -> (positions: [Any], changed: Bool)?
 }
 
 /// A LineString or MultiLineString, split where a position was dropped. A line
-/// with fewer than two drawable positions is left out. When no two neighbours
-/// are left anywhere, the remaining positions are kept as points.
+/// that never had two positions is left out. When no two neighbours are left
+/// anywhere, the remaining positions are kept as points.
 private func cleanLines(_ geom: [String: Any], _ lines: [Any]) -> (object: [String: Any], changed: Bool)? {
     var kept: [[Any]] = []
     var lone: [Any] = []
@@ -667,7 +667,7 @@ private func cleanLines(_ geom: [String: Any], _ lines: [Any]) -> (object: [Stri
                 breaks.append(positions.count)
             }
         }
-        guard positions.count >= 2 else {
+        guard positions.count >= 2 || !breaks.isEmpty else {
             changed = true
             continue
         }
@@ -685,8 +685,8 @@ private func cleanLines(_ geom: [String: Any], _ lines: [Any]) -> (object: [Stri
     copy.removeValue(forKey: "bbox")
     if kept.isEmpty {
         guard !lone.isEmpty else { return nil }
-        copy["type"] = "MultiPoint"
-        copy["coordinates"] = lone
+        copy["type"] = lone.count == 1 ? "Point" : "MultiPoint"
+        copy["coordinates"] = lone.count == 1 ? lone[0] : lone
     } else if kept.count == 1, geom["type"] as? String == "LineString" {
         copy["coordinates"] = kept[0]
     } else {

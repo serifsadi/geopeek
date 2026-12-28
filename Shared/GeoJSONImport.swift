@@ -332,13 +332,16 @@ private func parseKMLCoordinates(_ text: String) -> (positions: [[Double]], brea
     while !scanner.isAtEnd {
         let start = scanner.currentIndex
         var components: [Double] = []
+        var afterComma = false
         while let value = scanKMLNumber(scanner) {
             components.append(value)
+            afterComma = false
             let mark = scanner.currentIndex
             if scanner.scanString(",") == nil {
                 scanner.currentIndex = mark
                 break
             }
+            afterComma = true
         }
         if components.count >= 2 {
             let altitude = components.count >= 3 ? components[2] : nil
@@ -347,6 +350,10 @@ private func parseKMLCoordinates(_ text: String) -> (positions: [[Double]], brea
             } else {
                 breaks.append(tuples.count)
             }
+        } else if components.count == 1, afterComma {
+            // `5,xyz` is a position that cannot be read. A bare number is
+            // not: some files separate the altitude with a space.
+            breaks.append(tuples.count)
         } else if scanner.currentIndex == start {
             guard start < text.endIndex else { break }
             scanner.currentIndex = text.index(after: start)
@@ -554,7 +561,8 @@ private final class KMLConverter: NSObject, XMLParserDelegate {
                 parent.geometries.append(.point(first))
             }
         case "LineString":
-            if let parent, frame.positions.count >= 2,
+            // One position is a line cut short only when others were left out.
+            if let parent, frame.positions.count >= 2 || !frame.breaks.isEmpty,
                let geometry = lineGeometry(frame.positions, breaks: frame.breaks) {
                 parent.geometries.append(geometry)
             }
@@ -562,7 +570,7 @@ private final class KMLConverter: NSObject, XMLParserDelegate {
             guard let parent else { return }
             if parent.name == "outerBoundaryIs" || parent.name == "innerBoundaryIs" {
                 if let ring = closedRing(frame.positions) { parent.positions = ring }
-            } else if frame.positions.count >= 2 {
+            } else if frame.positions.count >= 2 || !frame.breaks.isEmpty {
                 var line = frame.positions
                 // A gap at either end is where the ring would have closed.
                 let openEnd = frame.breaks.contains(0) || frame.breaks.contains(line.count)
@@ -582,7 +590,8 @@ private final class KMLConverter: NSObject, XMLParserDelegate {
                 parent.geometries.append(.polygon([outer] + frame.innerRings))
             }
         case "Track":
-            if let parent, frame.positions.count >= 2,
+            // One position is a line cut short only when others were left out.
+            if let parent, frame.positions.count >= 2 || !frame.breaks.isEmpty,
                let geometry = lineGeometry(frame.positions, breaks: frame.breaks) {
                 parent.geometries.append(geometry)
             }

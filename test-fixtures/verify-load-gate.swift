@@ -92,16 +92,30 @@ func run() {
     check(!pasteThenOpen.canApply(ticket: paste, isCancelled: true),
           "a cancelled paste must not apply")
 
-    // A drop delivers its URL later. Anything the window started after the
-    // drop is newer, so that URL must not replace it.
-    var dropThenPaste = FileLoadGate()
-    let atDrop = dropThenPaste.current
-    check(dropThenPaste.isUnchanged(since: atDrop), "a drop with nothing after it may apply")
-    _ = dropThenPaste.begin()
-    check(!dropThenPaste.isUnchanged(since: atDrop), "a drop must not replace a newer paste")
-    let beforeBack = dropThenPaste.current
-    dropThenPaste.invalidate()
-    check(!dropThenPaste.isUnchanged(since: beforeBack), "a drop must not reopen a window after Back")
+    // A drop delivers its URL later. Whatever the user did last wins, in
+    // whichever order the URLs arrive.
+    var drops = FileLoadGate()
+    let firstDrop = drops.beginDrop()
+    let secondDrop = drops.beginDrop()
+    check(drops.applyDrop(firstDrop, replacesFile: true), "the first drop may apply until a newer one does")
+    check(drops.applyDrop(secondDrop, replacesFile: true), "an applied drop hid a newer drop")
+    check(!drops.applyDrop(firstDrop, replacesFile: true), "an older drop replaced a newer drop")
+
+    let beforePaste = drops.beginDrop()
+    let newerPaste = drops.begin()
+    check(!drops.applyDrop(beforePaste, replacesFile: true), "a drop replaced a newer paste")
+    check(drops.canApply(ticket: newerPaste, isCancelled: false), "an ignored drop cancelled a paste")
+
+    let sameFile = drops.beginDrop()
+    check(drops.applyDrop(sameFile, replacesFile: false), "a drop of the file on screen was ignored")
+    check(drops.canApply(ticket: newerPaste, isCancelled: false), "dropping the file on screen cancelled a paste")
+    let otherFile = drops.beginDrop()
+    check(drops.applyDrop(otherFile, replacesFile: true), "a newer drop was ignored")
+    check(!drops.canApply(ticket: newerPaste, isCancelled: false), "a paste replaced a newer drop")
+
+    let beforeBack = drops.beginDrop()
+    drops.invalidate()
+    check(!drops.applyDrop(beforeBack, replacesFile: true), "a drop reopened a window after Back")
 
     checkPastedFiles()
 

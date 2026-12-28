@@ -1028,6 +1028,23 @@ func checkLineGaps() {
              "GeoJSON lone positions", "MultiPoint", [[0.0, 0.0], [1.0, 1.0]])
     rendered(#"{"type":"MultiLineString","coordinates":[[[0,0],[5,95],[1,1]]]}"#,
              "GeoJSON MultiLineString lone positions", "MultiPoint", [[0.0, 0.0], [1.0, 1.0]])
+    rendered(#"{"type":"LineString","coordinates":[[1,2],[5,95]]}"#,
+             "GeoJSON one position left", "Point", [1.0, 2.0])
+    rendered(#"{"type":"MultiLineString","coordinates":[[[5,95],[1,2]],[[3,4],[5,95]]]}"#,
+             "GeoJSON MultiLineString one position left in each line", "MultiPoint", [[1.0, 2.0], [3.0, 4.0]])
+    one("<kml><Placemark><LineString><coordinates>1,2 999,999</coordinates></LineString></Placemark></kml>",
+        .kml, "KML one position left", "Point", [1.0, 2.0])
+    one("<kml><Placemark><Track><coord/><coord>1 2</coord></Track></Placemark></kml>",
+        .kml, "KML Track one position left", "Point", [1.0, 2.0])
+    one("<gpx><rte><rtept lat=\"2\" lon=\"1\"/><rtept lat=\"95\" lon=\"5\"/></rte></gpx>",
+        .gpx, "GPX one position left", "Point", [1.0, 2.0])
+
+    // A tuple cut short after its comma is a gap. A bare number is not: some
+    // files separate the altitude with a space.
+    one("<kml><Placemark><LineString><coordinates>0,0 1,1 5,xyz 2,2 3,3</coordinates></LineString></Placemark></kml>",
+        .kml, "KML half tuple", "MultiLineString", two)
+    one("<kml><Placemark><LineString><coordinates>0,0 100 1,1 100</coordinates></LineString></Placemark></kml>",
+        .kml, "KML spaced altitude", "LineString", two[0])
 }
 
 /// The page says why the map is empty when the file is in another coordinate

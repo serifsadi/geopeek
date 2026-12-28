@@ -54,19 +54,17 @@ struct ContentView: View {
             guard let provider = providers.first else { return false }
             // NSURL (not URL) conforms to NSItemProviderReading on macOS
             let load = windowLoad
-            let atDrop = load.current
+            let drop = load.beginDrop()
             _ = provider.loadObject(ofClass: NSURL.self) { (nsurl, _) in
                 guard let url = nsurl as? URL, isSupportedDocument(url) else { return }
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         // The URL arrives after the drop. A paste, another
                         // file, or Back since then is newer and stays.
-                        guard load.isUnchanged(since: atDrop) else { return }
                         // Dropping the file already on screen must not cancel a paste.
-                        if isDifferentFile(url, from: fileURL) {
-                            load.supersede()
+                        if load.applyDrop(drop, replacesFile: isDifferentFile(url, from: fileURL)) {
+                            fileURL = url
                         }
-                        fileURL = url
                     }
                 }
             }
@@ -193,10 +191,14 @@ final class WindowLoad {
     /// removed, so a temporary file another window opened is left alone.
     private var pastes: Set<URL> = []
 
-    var current: UInt64 { gate.current }
+    func beginDrop() -> UInt64 {
+        gate.beginDrop()
+    }
 
-    func isUnchanged(since earlier: UInt64) -> Bool {
-        gate.isUnchanged(since: earlier)
+    func applyDrop(_ drop: UInt64, replacesFile: Bool) -> Bool {
+        guard gate.applyDrop(drop, replacesFile: replacesFile) else { return false }
+        if replacesFile { task?.cancel() }
+        return true
     }
 
     func notePaste(_ url: URL) {
