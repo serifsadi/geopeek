@@ -1097,6 +1097,41 @@ func checkPageScript() throws {
     if (hasLocation({ geometry: null }) || hasLocation({}) || hasLocation(undefined)) throw new Error('null geometry');
     if (!hasLocation({ geometry: { type: 'Point', coordinates: [1, 2] } })) throw new Error('geometry');
     """, name: "geopeek-highlight.js", label: "page script")
+    guard let tableStart = page.range(of: "function tableWindow("),
+          let tableEnd = page.range(of: "function buildTable() {") else {
+        fail("tableWindow missing")
+        return
+    }
+    try runNode("""
+    var typeLabels = { Point: 'Point' };
+    var tableKeys = ['a', 'constructor'];
+    var features = [
+      { geometry: { type: 'Point' }, properties: { a: 'x\\ty\\nz', constructor: { b: 1 } } },
+      { geometry: null, properties: { a: 0 } }
+    ];
+    \(page[tableStart.lowerBound..<tableEnd.lowerBound])
+    function same(a, b, label) {
+      if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(label + ' ' + JSON.stringify(a));
+    }
+    // 1000 rows of 40px in a 400px view, 5 extra rows on each side.
+    same(tableWindow(0, 400, 1000, 40, 5, 1e7), { first: 0, last: 15, top: 0, bottom: 39400 }, 'start');
+    same(tableWindow(20000, 400, 1000, 40, 5, 1e7), { first: 495, last: 515, top: 19800, bottom: 19400 }, 'middle');
+    same(tableWindow(39600, 400, 1000, 40, 5, 1e7), { first: 985, last: 1000, top: 39400, bottom: 0 }, 'end');
+    same(tableWindow(99999, 400, 1000, 40, 5, 1e7), { first: 985, last: 1000, top: 39400, bottom: 0 }, 'past the end');
+    same(tableWindow(0, 400, 3, 40, 5, 1e7), { first: 0, last: 3, top: 0, bottom: 0 }, 'short');
+    // Taller than the page can be: the scroll bar is compressed, and both ends are reachable.
+    var deep = tableWindow(0, 400, 1e6, 40, 5, 1e7);
+    if (deep.first !== 0 || deep.top !== 0) throw new Error('deep start');
+    deep = tableWindow(1e7 - 400, 400, 1e6, 40, 5, 1e7);
+    if (deep.last !== 1e6 || deep.bottom !== 0) throw new Error('deep end ' + JSON.stringify(deep));
+    [0, 1234567, 5e6, 9999600].forEach(function(at) {
+      var w = tableWindow(at, 400, 1e6, 40, 5, 1e7);
+      var shown = w.top + (w.last - w.first) * 40;
+      if (w.top > at || shown < at + 400) throw new Error('gap at ' + at + ' ' + JSON.stringify(w));
+      if (Math.abs(shown + w.bottom - 1e7) > 0.01) throw new Error('height at ' + at);
+    });
+    same(tableText(), '#\\tType\\ta\\tconstructor\\n1\\tPoint\\tx y z\\t{"b":1}\\n2\\t\\u2014\\t0\\t\\n', 'text');
+    """, name: "geopeek-table.js", label: "table")
     check(page.contains("setData(highlightData(hits[0]))"), "the click handler highlights the tile's clipped shape")
 }
 

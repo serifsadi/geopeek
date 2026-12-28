@@ -10,6 +10,7 @@
 - The temporary file behind a paste is deleted when its window shows something else or closes. Files left by a crash are deleted at the next launch.
 - A file dropped on the window does not replace something opened or pasted after the drop.
 - The welcome screen fits the smallest window with room above and below.
+- The table opens quickly for files with more than 1,000 features. It draws only the rows near the view. Select All and Copy still copy every row, as tab-separated text. Smaller tables are unchanged.
 
 ## 1.0.0 - 2026-12-15
 
