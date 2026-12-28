@@ -22,6 +22,12 @@ struct FileLoadGate: Sendable {
         current &+= 1
     }
 
+    /// True when no load has started and none was dropped since `current` was
+    /// read. A drop delivers its URL later, and must not replace newer work.
+    func isUnchanged(since earlier: UInt64) -> Bool {
+        current == earlier
+    }
+
     /// True only for the ticket `begin()` returned most recently, and only
     /// when that load has not been cancelled. A false result must not change
     /// the window or Recents.

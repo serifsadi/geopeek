@@ -719,7 +719,9 @@ func checkNonFiniteCoordinates() throws {
     check(geometry(limitKML)["coordinates"] as? [Double] == [540, 2], "KML longitude 540 was dropped")
     check(canon(altCoordinates) == canon([-122.4, 37.8]),
           "infinite altitude was kept \(canon(altCoordinates))")
-    check(canon(lineCoordinates) == canon([[0.0, 0.0], [1.0, 1.0]]), "line kept a non-finite position")
+    check(geometry(line)["type"] as? String == "MultiPoint"
+          && canon(lineCoordinates) == canon([[0.0, 0.0], [1.0, 1.0]]),
+          "a line was drawn across non-finite positions")
     check(canon(trackCoordinates) == canon([[-120.0, 35.0, 100.0], [-120.1, 35.1]]),
           "track kept a non-finite position or altitude")
 
@@ -904,8 +906,8 @@ func checkNonFiniteCoordinates() throws {
               let ring = namedFeature(drawn, "Ring"),
               let pathCoordinates = geometry(path)["coordinates"],
               let ringCoordinates = geometry(ring)["coordinates"] else { return }
-        check(canon(pathCoordinates) == canon([[0.0, 0.0], [540.0, 2.0], [2.0, 2.0]]),
-              "Path kept a bad position")
+        check(canon(pathCoordinates) == canon([[540.0, 2.0], [2.0, 2.0]]),
+              "Path was drawn across a bad position \(canon(pathCoordinates))")
         check(gone["geometry"] is NSNull, "Gone was removed instead of kept with null geometry")
         check(thin["geometry"] is NSNull, "Thin was removed instead of kept with null geometry")
         check(canon(ringCoordinates) == canon([
@@ -920,6 +922,10 @@ func checkNonFiniteCoordinates() throws {
     try checkJSONBooleans()
     try checkCoordinateWalks()
     try checkKMLCoordinateScan()
+    checkLineGaps()
+    checkUnsupportedCoordinates()
+    checkFeatureWalk()
+    try checkPageScript()
 
     let script = try String(contentsOfFile: "Shared/maplibre-gl.js", encoding: .utf8)
     check(script.contains("\"5.24.1\""), "vendored MapLibre is not 5.24.1")
@@ -928,7 +934,8 @@ func checkNonFiniteCoordinates() throws {
 
 /// Whitespace-separated junk, nan, and inf must not shift the next lon,lat.
 /// A 2-component tuple and a 3-component tuple stay separate. A non-finite
-/// altitude is omitted. A longitude of 200 is kept. A latitude of 95 is not.
+/// altitude is omitted and does not break the line. 1e999 and a latitude of 95
+/// do, which leaves 200,45 alone between two gaps, so it is not part of a line.
 func checkKMLCoordinateScan() throws {
     let text = """
     <?xml version="1.0"?>
@@ -951,21 +958,143 @@ func checkKMLCoordinateScan() throws {
         fail("KML coordinate scan did not keep a line")
         return
     }
-    let expected: [[Double]] = [
-        [1, 2],
-        [3, 4, 5],
-        [6, 7],
-        [8, 9],
-        [10, 11, 12],
-        [200, 45],
-        [13, 14, 15],
-        [16, 17]
+    let expected: [[[Double]]] = [
+        [[1, 2], [3, 4, 5], [6, 7], [8, 9], [10, 11, 12]],
+        [[13, 14, 15], [16, 17]]
     ]
+    check(geometry(features[0])["type"] as? String == "MultiLineString", "KML line was not split at its gaps")
     guard let scanned = geometry(features[0])["coordinates"] else {
         fail("KML coordinate scan kept no coordinates")
         return
     }
     check(canon(scanned) == canon(expected), "KML coordinates were misread \(canon(scanned))")
+}
+
+/// A position that cannot be drawn ends the line there. Joining its neighbours
+/// would draw a stretch the file does not contain.
+func checkLineGaps() {
+    func one(_ text: String, _ kind: GeoImportKind, _ label: String, _ type: String, _ coordinates: Any) {
+        guard let features = importedFeatures(Data(text.utf8), kind), features.count == 1 else {
+            fail("\(label) did not convert to one feature")
+            return
+        }
+        expect(geometry(features[0]), label, type, coordinates)
+    }
+    func expect(_ geom: [String: Any], _ label: String, _ type: String, _ coordinates: Any) {
+        check(geom["type"] as? String == type, "\(label) type \(String(describing: geom["type"]))")
+        check(canon(geom["coordinates"] ?? "none") == canon(coordinates),
+              "\(label) coordinates \(canon(geom["coordinates"] ?? "none"))")
+    }
+    let two: [[[Double]]] = [[[0, 0], [1, 1]], [[2, 2], [3, 3]]]
+
+    one("<kml><Placemark><LineString><coordinates>0,0 1,1 5,95 2,2 3,3</coordinates></LineString></Placemark></kml>",
+        .kml, "KML LineString", "MultiLineString", two)
+    one("<kml><Placemark><LineString><coordinates>0,0 1,1 nan,nan 2,2 3,3</coordinates></LineString></Placemark></kml>",
+        .kml, "KML nan tuple", "MultiLineString", two)
+    one("<kml><Placemark><LineString><coordinates>5,95 0,0 1,1 5,95</coordinates></LineString></Placemark></kml>",
+        .kml, "KML bad ends", "LineString", two[0])
+    one("<kml><Placemark><Track><coord>0 0</coord><coord>1 1</coord><coord/><coord>2 2</coord><coord>3 3</coord></Track></Placemark></kml>",
+        .kml, "KML Track with an empty coord", "MultiLineString", two)
+    one("<kml><Placemark><LinearRing><coordinates>0,0 4,0 9,95 4,4 0,4 0,0</coordinates></LinearRing></Placemark></kml>",
+        .kml, "KML LinearRing", "MultiLineString", [[[0.0, 0.0], [4.0, 0.0]], [[4.0, 4.0], [0.0, 4.0], [0.0, 0.0]]])
+    one("<kml><Placemark><LinearRing><coordinates>9,95 0,0 4,0 4,4</coordinates></LinearRing></Placemark></kml>",
+        .kml, "KML LinearRing open at a gap", "LineString", [[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]])
+    one("<kml><Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>0,0 4,0 9,95 4,4 0,4 0,0</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></kml>",
+        .kml, "KML Polygon", "Polygon", [[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0], [0.0, 0.0]]])
+
+    func points(_ tag: String) -> String {
+        [("0", "0"), ("1", "1"), ("95", "5"), ("2", "2"), ("3", "3")]
+            .map { "<\(tag) lat=\"\($0.0)\" lon=\"\($0.1)\"/>" }.joined()
+    }
+    one("<gpx><rte>\(points("rtept"))</rte></gpx>", .gpx, "GPX route", "MultiLineString", two)
+    one("<gpx><trk><trkseg>\(points("trkpt"))</trkseg></trk></gpx>", .gpx, "GPX segment", "MultiLineString", two)
+
+    func rendered(_ geometryJSON: String, _ label: String, _ type: String, _ coordinates: Any) {
+        let file = Data("{\"type\":\"FeatureCollection\",\"features\":[{\"type\":\"Feature\",\"properties\":{},\"geometry\":\(geometryJSON)}]}".utf8)
+        guard case .map(_, let script) = renderFilePreview(data: file, fileName: "gap.geojson"),
+              let drawn = renderedFeatures(script), drawn.count == 1 else {
+            fail("\(label) was not sent to the map")
+            return
+        }
+        expect(geometry(drawn[0]), label, type, coordinates)
+    }
+    rendered(#"{"type":"LineString","coordinates":[[0,0],[1,1],[5,95],[2,2],[3,3]]}"#,
+             "GeoJSON LineString", "MultiLineString", two)
+    rendered(#"{"type":"LineString","coordinates":[[0,0],[1,1],null,[2,2],[3,3]]}"#,
+             "GeoJSON null position", "MultiLineString", two)
+    rendered(#"{"type":"MultiLineString","coordinates":[[[0,0],[1,1],[5,95],[2,2],[3,3]],[[7,7],[8,8]]]}"#,
+             "GeoJSON MultiLineString", "MultiLineString", two + [[[7, 7], [8, 8]]])
+    rendered(#"{"type":"LineString","coordinates":[[0,0],[5,95],[1,1]]}"#,
+             "GeoJSON lone positions", "MultiPoint", [[0.0, 0.0], [1.0, 1.0]])
+    rendered(#"{"type":"MultiLineString","coordinates":[[[0,0],[5,95],[1,1]]]}"#,
+             "GeoJSON MultiLineString lone positions", "MultiPoint", [[0.0, 0.0], [1.0, 1.0]])
+}
+
+/// The page says why the map is empty when the file is in another coordinate
+/// system. One stray position in a good file does not raise that notice.
+func checkUnsupportedCoordinates() {
+    func flagged(_ text: String) -> Bool? {
+        guard case .map(let html, _) = renderFilePreview(data: Data(text.utf8), fileName: "crs.geojson") else {
+            fail("\(text) did not open the map")
+            return nil
+        }
+        return html.contains("\"unsupportedCoordinates\":true")
+    }
+    let mercator = #"{"type":"Polygon","coordinates":[[[3200000,4800000],[3300000,4800000],[3300000,4900000],[3200000,4800000]]]}"#
+    check(flagged(mercator) == true, "projected coordinates did not raise the notice")
+    check(flagged(#"{"type":"LineString","coordinates":[[0,0],[500000,4100000],[500100,4100100]]}"#) == true,
+          "a mostly projected line did not raise the notice")
+    check(flagged(#"{"type":"MultiPoint","coordinates":[[29,41],[30,42],[5,95]]}"#) == false,
+          "one stray position raised the notice")
+    check(flagged(#"{"type":"FeatureCollection","features":[]}"#) == false, "an empty file raised the notice")
+    check(flagged(#"{"type":"Feature","properties":{},"geometry":null}"#) == false, "a null geometry raised the notice")
+}
+
+func checkFeatureWalk() {
+    let file = Data(#"{"type":"FeatureCollection","features":[null,7,{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[29,41]}}]}"#.utf8)
+    guard let meta = parseGeoJSON(file) else {
+        fail("a FeatureCollection with a null entry did not parse")
+        return
+    }
+    check(meta.featureCount == 1 && meta.vertexCount == 1 && meta.bounds != nil,
+          "an entry that is not an object hid the others \(meta)")
+}
+
+/// The clicked feature comes from a map tile, clipped at the tile edge. The
+/// highlight has to use the whole feature.
+func checkPageScript() throws {
+    let page = makeMapHTML(meta: GeoJSONMeta())
+    guard let start = page.range(of: "function highlightData(hit) {"),
+          let end = page.range(of: "function featureBounds(f) {") else {
+        fail("highlightData missing")
+        return
+    }
+    try runNode("""
+    var features = [{ id: 'a' }, { id: 'whole' }];
+    \(page[start.lowerBound..<end.lowerBound])
+    if (highlightData({ properties: { __idx: 1 } }) !== features[1]) throw new Error('clipped');
+    var stray = { properties: {} };
+    if (highlightData(stray) !== stray) throw new Error('no index');
+    var none = { properties: null };
+    if (highlightData(none) !== none) throw new Error('no properties');
+    if (hasLocation({ geometry: null }) || hasLocation({}) || hasLocation(undefined)) throw new Error('null geometry');
+    if (!hasLocation({ geometry: { type: 'Point', coordinates: [1, 2] } })) throw new Error('geometry');
+    """, name: "geopeek-highlight.js", label: "page script")
+    check(page.contains("setData(highlightData(hits[0]))"), "the click handler highlights the tile's clipped shape")
+}
+
+func runNode(_ program: String, name: String, label: String) throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+    try program.write(to: url, atomically: true, encoding: .utf8)
+    let node = Process()
+    node.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    node.arguments = ["node", url.path]
+    let err = Pipe()
+    node.standardError = err
+    try node.run()
+    node.waitUntilExit()
+    let text = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+    check(node.terminationStatus == 0, "\(label): \(text)")
 }
 
 func checkFeatureBoundsGuard(_ html: String) throws {
@@ -1003,17 +1132,7 @@ func checkFeatureBoundsGuard(_ html: String) throws {
     ] } });
     if (!collection || collection.points.length !== 3) throw new Error('collection ' + (collection && collection.points.length));
     """
-    let url = FileManager.default.temporaryDirectory.appendingPathComponent("geopeek-feature-bounds.js")
-    try program.write(to: url, atomically: true, encoding: .utf8)
-    let node = Process()
-    node.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-    node.arguments = ["node", url.path]
-    let err = Pipe()
-    node.standardError = err
-    try node.run()
-    node.waitUntilExit()
-    let text = String(data: err.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
-    check(node.terminationStatus == 0, "featureBounds rejected a malformed coordinate: \(text)")
+    try runNode(program, name: "geopeek-feature-bounds.js", label: "featureBounds rejected a malformed coordinate")
 }
 
 func namedFeature(_ features: [[String: Any]], _ name: String) -> [String: Any]? {

@@ -59,6 +59,11 @@ struct GeoJSONMeta {
     var vertexCount:  Int = 0
     var geometryTypes: [String] = []
     var bounds: GeoBounds?
+    /// Numeric positions `isDrawablePosition` rejects.
+    var rejectedCount: Int = 0
+    /// Most positions are out of range, as in a file in projected metres.
+    /// The page then says why the map is empty.
+    var unsupportedCoordinates = false
 }
 
 // MARK: - Parsing
@@ -110,6 +115,8 @@ private func geoJSONMeta(from root: [String: Any]) -> GeoJSONMeta? {
                 if lng > maxLng { maxLng = lng }
                 if lat < minLat { minLat = lat }
                 if lat > maxLat { maxLat = lat }
+            } else {
+                meta.rejectedCount += 1
             }
         } else {
             arr.forEach { walkCoords($0) }
@@ -133,7 +140,8 @@ private func geoJSONMeta(from root: [String: Any]) -> GeoJSONMeta? {
 
     switch type {
     case "FeatureCollection":
-        let features = (root["features"] as? [[String: Any]]) ?? []
+        // One entry that is not an object must not hide the others.
+        let features = ((root["features"] as? [Any]) ?? []).compactMap { $0 as? [String: Any] }
         meta.featureCount = features.count
         features.forEach { if let g = $0["geometry"] as? [String: Any] { walkGeometry(g) } }
     case "Feature":
@@ -221,12 +229,14 @@ private func mapMetaObject(_ meta: GeoJSONMeta) -> [String: Any] {
     } else {
         bounds = NSNull()
     }
-    return [
+    var object: [String: Any] = [
         "featureCount": meta.featureCount,
         "vertexCount": meta.vertexCount,
         "geometryTypes": meta.geometryTypes,
         "bounds": bounds
     ]
+    if meta.unsupportedCoordinates { object["unsupportedCoordinates"] = true }
+    return object
 }
 
 // MARK: - Navigation policy
@@ -448,7 +458,7 @@ func renderPreview(data: Data,
            let type = root["type"] as? String,
            _validGeoJSONTypes.contains(type) {
             guard let cleaned = drawableGeoJSON(root),
-                  let meta = geoJSONMeta(from: cleaned.object) else {
+                  var meta = geoJSONMeta(from: cleaned.object) else {
                 return .invalid(html: makeErrorHTML())
             }
             let payload: Data
@@ -458,6 +468,9 @@ func renderPreview(data: Data,
                     return .invalid(html: makeErrorHTML())
                 }
                 payload = encoded
+                if let original = geoJSONMeta(from: root) {
+                    meta.unsupportedCoordinates = original.rejectedCount > original.vertexCount
+                }
             } else {
                 payload = data
             }
@@ -541,11 +554,12 @@ private func cleanGeometry(_ geom: [String: Any]) -> (object: [String: Any], cha
         guard let coords = geom["coordinates"], keptPosition(coords) != nil else { return nil }
         return (geom, false)
     case "MultiPoint":
-        return replacingCoordinates(geom, cleanPositions(geom["coordinates"], minimum: 1))
+        return replacingCoordinates(geom, cleanPositions(geom["coordinates"]))
     case "LineString":
-        return replacingCoordinates(geom, cleanPositions(geom["coordinates"], minimum: 2))
+        return cleanLines(geom, [geom["coordinates"] as Any])
     case "MultiLineString":
-        return replacingParts(geom, cleanLines(geom["coordinates"]))
+        guard let lines = geom["coordinates"] as? [Any] else { return nil }
+        return cleanLines(geom, lines)
     case "Polygon":
         return replacingParts(geom, cleanPolygon(geom["coordinates"]))
     case "MultiPolygon":
@@ -621,7 +635,7 @@ private func keptPosition(_ value: Any?) -> Any? {
     return value
 }
 
-private func cleanPositions(_ value: Any?, minimum: Int) -> (positions: [Any], changed: Bool)? {
+private func cleanPositions(_ value: Any?) -> (positions: [Any], changed: Bool)? {
     guard let positions = value as? [Any] else { return nil }
     var kept: [Any] = []
     var changed = false
@@ -632,24 +646,54 @@ private func cleanPositions(_ value: Any?, minimum: Int) -> (positions: [Any], c
             changed = true
         }
     }
-    guard kept.count >= minimum else { return nil }
+    guard !kept.isEmpty else { return nil }
     return (kept, changed)
 }
 
-private func cleanLines(_ value: Any?) -> (parts: [Any], changed: Bool)? {
-    guard let lines = value as? [Any] else { return nil }
-    var kept: [Any] = []
+/// A LineString or MultiLineString, split where a position was dropped. A line
+/// with fewer than two drawable positions is left out. When no two neighbours
+/// are left anywhere, the remaining positions are kept as points.
+private func cleanLines(_ geom: [String: Any], _ lines: [Any]) -> (object: [String: Any], changed: Bool)? {
+    var kept: [[Any]] = []
+    var lone: [Any] = []
     var changed = false
     for line in lines {
-        if let cleaned = cleanPositions(line, minimum: 2) {
-            kept.append(cleaned.positions)
-            if cleaned.changed { changed = true }
-        } else {
-            changed = true
+        var positions: [Any] = []
+        var breaks: [Int] = []
+        for item in (line as? [Any]) ?? [] {
+            if let position = keptPosition(item) {
+                positions.append(position)
+            } else {
+                breaks.append(positions.count)
+            }
         }
+        guard positions.count >= 2 else {
+            changed = true
+            continue
+        }
+        guard !breaks.isEmpty else {
+            kept.append(positions)
+            continue
+        }
+        changed = true
+        let split = splitLine(positions, at: breaks)
+        kept.append(contentsOf: split.lines)
+        lone.append(contentsOf: split.lone)
     }
-    guard !kept.isEmpty else { return nil }
-    return (kept, changed)
+    guard changed else { return kept.isEmpty ? nil : (geom, false) }
+    var copy = geom
+    copy.removeValue(forKey: "bbox")
+    if kept.isEmpty {
+        guard !lone.isEmpty else { return nil }
+        copy["type"] = "MultiPoint"
+        copy["coordinates"] = lone
+    } else if kept.count == 1, geom["type"] as? String == "LineString" {
+        copy["coordinates"] = kept[0]
+    } else {
+        copy["type"] = "MultiLineString"
+        copy["coordinates"] = kept
+    }
+    return (copy, true)
 }
 
 /// Drops positions that cannot be drawn, then closes the ring if that removal
@@ -1282,6 +1326,18 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
           white-space: nowrap;
         }
 
+        #coords-notice {
+          left: 50%; bottom: 44px; transform: translateX(-50%);
+          width: max-content; max-width: min(360px, calc(100% - 40px));
+          padding: 9px 14px 10px;
+          font: 11px/1.45 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+          color: var(--label2); text-align: center;
+        }
+        #coords-notice strong {
+          display: block; margin-bottom: 2px;
+          font-size: 12px; font-weight: 600; color: var(--label);
+        }
+
         #coords {
           bottom: 10px; left: 10px;
           padding: 6px 10px 7px;
@@ -1428,6 +1484,7 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
           transition: background 0.15s;
         }
         .btn-show-map:hover { background: var(--sep); }
+        .btn-show-map:disabled { opacity: 0.3; cursor: default; background: var(--panel-bg); }
         .attr-type {
           display: inline-block; font-size: 10px; font-weight: 500;
           color: var(--accent);
@@ -1477,6 +1534,10 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
     <body>
       <div id="stats" class="panel"></div>
       <div id="basemap-notice" class="panel" role="status" hidden></div>
+      <div id="coords-notice" class="panel" role="status" hidden>
+        <strong>Unsupported coordinates</strong>
+        GeoPeek maps longitude and latitude (WGS 84). Positions outside that range, such as projected coordinates, aren\u{2019}t shown.
+      </div>
       <div id="coords" class="panel"></div>
       <div id="map"></div>
       <div id="table-view"></div>
@@ -1509,6 +1570,8 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
           (META.vertexCount > 0 ? '<div class="stats-vertices">' +
             META.vertexCount.toLocaleString() + '&#x2009;' +
             (META.vertexCount === 1 ? 'vertex' : 'vertices') + '</div>' : '');
+
+        document.getElementById('coords-notice').hidden = !META.unsupportedCoordinates;
 
         var isDark      = window.matchMedia('(prefers-color-scheme: dark)').matches;
         var bgColor     = isDark ? '#1c1c1e' : '#f2f2f7';
@@ -1796,6 +1859,17 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
           selectedFeatureIndex = idx;
         }
 
+        // A clicked feature comes from a map tile and is clipped at the tile
+        // edge. The highlight uses the whole feature from the file.
+        function highlightData(hit) {
+          return features[(hit.properties || {}).__idx] || hit;
+        }
+
+        // Swift sets geometry to null when none of it can be drawn.
+        function hasLocation(f) {
+          return !!(f && f.geometry);
+        }
+
         function featureBounds(f) {
           if (!f || !f.geometry) return null;
           var n = 0, b = new maplibregl.LngLatBounds();
@@ -1859,7 +1933,8 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
               var p  = f.properties || {};
               h += '<tr id="row-' + i + '" data-idx="' + i + '"';
               if (i === selectedFeatureIndex) h += ' class="selected"';
-              h += '><td><button class="btn-show-map" data-idx="' + i + '" title="Show on Map">' + mapIcon + '</button></td>';
+              h += '><td><button class="btn-show-map" data-idx="' + i + '"' +
+                (hasLocation(f) ? ' title="Show on Map"' : ' title="No location to show" disabled') + '>' + mapIcon + '</button></td>';
               h += '<td>' + (i + 1) + '</td>';
               h += '<td><span class="attr-type">' + esc(typeLabels[gt] || gt) + '</span></td>';
               allKeys.forEach(function(k) {
@@ -2038,7 +2113,7 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
               selectRow(-1);
               return;
             }
-            map.getSource('highlight').setData(hits[0]);
+            map.getSource('highlight').setData(highlightData(hits[0]));
             closeActivePopup();
 
             var props   = hits[0].properties || {};

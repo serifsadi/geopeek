@@ -268,6 +268,32 @@ private func sameLonLat(_ a: [Double], _ b: [Double]) -> Bool {
     a.count >= 2 && b.count >= 2 && a[0] == b[0] && a[1] == b[1]
 }
 
+/// Splits a line at its gaps. `breaks` holds indices into `positions`; a gap
+/// sits before that index, where a position that cannot be drawn was left out.
+/// Joining across it would draw a stretch the file does not contain.
+/// `lines` are the runs of two or more positions, `lone` the runs of one.
+func splitLine<Position>(_ positions: [Position], at breaks: [Int]) -> (lines: [[Position]], lone: [Position]) {
+    var lines: [[Position]] = []
+    var lone: [Position] = []
+    var start = 0
+    for end in breaks + [positions.count] where end > start {
+        let run = Array(positions[start..<end])
+        if run.count >= 2 { lines.append(run) } else { lone.append(run[0]) }
+        start = end
+    }
+    return (lines, lone)
+}
+
+/// The geometry left of a line after `splitLine`. A lone position is dropped
+/// when a line remains. With no line left, the positions are kept as points.
+private func lineGeometry(_ positions: [[Double]], breaks: [Int]) -> GJGeometry? {
+    let split = splitLine(positions, at: breaks)
+    if split.lines.count == 1 { return .lineString(split.lines[0]) }
+    if split.lines.count > 1 { return .multiLineString(split.lines) }
+    if split.lone.count == 1 { return .point(split.lone[0]) }
+    return split.lone.isEmpty ? nil : .multiPoint(split.lone)
+}
+
 /// GeoJSON polygon rings are closed and have at least four positions.
 private func closedRing(_ positions: [[Double]]) -> [[Double]]? {
     guard positions.count >= 3, let first = positions.first else { return nil }
@@ -286,14 +312,27 @@ private func trimmed(_ text: String) -> String? {
 
 // MARK: - Coordinates
 
+/// `Scanner` does not read `nan` or `inf`. Both are written by some exporters
+/// for a missing fix, so they are read here and rejected with their tuple.
+private func scanKMLNumber(_ scanner: Scanner) -> Double? {
+    if let value = scanner.scanDouble() { return value }
+    for word in ["nan", "-nan", "infinity", "-infinity", "inf", "-inf"]
+    where scanner.scanString(word) != nil {
+        return .nan
+    }
+    return nil
+}
+
 /// KML tuples are `lon,lat[,alt]`, separated by whitespace. Spaces around commas are accepted.
-private func parseKMLCoordinates(_ text: String) -> [[Double]] {
+/// `breaks` marks where a tuple was left out, for `splitLine`.
+private func parseKMLCoordinates(_ text: String) -> (positions: [[Double]], breaks: [Int]) {
     let scanner = Scanner(string: text)
     var tuples: [[Double]] = []
+    var breaks: [Int] = []
     while !scanner.isAtEnd {
         let start = scanner.currentIndex
         var components: [Double] = []
-        while let value = scanner.scanDouble() {
+        while let value = scanKMLNumber(scanner) {
             components.append(value)
             let mark = scanner.currentIndex
             if scanner.scanString(",") == nil {
@@ -305,13 +344,15 @@ private func parseKMLCoordinates(_ text: String) -> [[Double]] {
             let altitude = components.count >= 3 ? components[2] : nil
             if let position = wgs84Position(lon: components[0], lat: components[1], altitude: altitude) {
                 tuples.append(position)
+            } else {
+                breaks.append(tuples.count)
             }
         } else if scanner.currentIndex == start {
             guard start < text.endIndex else { break }
             scanner.currentIndex = text.index(after: start)
         }
     }
-    return tuples
+    return (tuples, breaks)
 }
 
 private func parseDoubles(_ text: String) -> [Double] {
@@ -388,6 +429,8 @@ private final class KMLElement {
     var properties = OrderedProperties()
     var geometries: [GJGeometry] = []
     var positions: [[Double]] = []
+    /// Indices into `positions` where one was left out. Rings do not use them.
+    var breaks: [Int] = []
     var outerRing: [[Double]]?
     var innerRings: [[[Double]]] = []
     var valueText: String?
@@ -491,22 +534,29 @@ private final class KMLConverter: NSObject, XMLParserDelegate {
             }
             parent.properties.merge(incoming)
         case "coordinates":
-            parent?.positions.append(contentsOf: parseKMLCoordinates(frame.text))
+            guard let parent else { return }
+            let parsed = parseKMLCoordinates(frame.text)
+            parent.breaks.append(contentsOf: parsed.breaks.map { $0 + parent.positions.count })
+            parent.positions.append(contentsOf: parsed.positions)
         case "coord":
             guard let parent, parent.name == "Track" else { return }
             let numbers = parseDoubles(frame.text)
-            guard numbers.count >= 2 else { return }
-            let altitude = numbers.count >= 3 ? numbers[2] : nil
-            if let position = wgs84Position(lon: numbers[0], lat: numbers[1], altitude: altitude) {
-                parent.positions.append(position)
+            // An empty coord is how a Track records a missing fix.
+            guard numbers.count >= 2,
+                  let position = wgs84Position(lon: numbers[0], lat: numbers[1],
+                                               altitude: numbers.count >= 3 ? numbers[2] : nil) else {
+                parent.breaks.append(parent.positions.count)
+                return
             }
+            parent.positions.append(position)
         case "Point":
             if let parent, let first = frame.positions.first {
                 parent.geometries.append(.point(first))
             }
         case "LineString":
-            if let parent, frame.positions.count >= 2 {
-                parent.geometries.append(.lineString(frame.positions))
+            if let parent, frame.positions.count >= 2,
+               let geometry = lineGeometry(frame.positions, breaks: frame.breaks) {
+                parent.geometries.append(geometry)
             }
         case "LinearRing":
             guard let parent else { return }
@@ -514,10 +564,14 @@ private final class KMLConverter: NSObject, XMLParserDelegate {
                 if let ring = closedRing(frame.positions) { parent.positions = ring }
             } else if frame.positions.count >= 2 {
                 var line = frame.positions
-                if let first = line.first, let last = line.last, !sameLonLat(first, last) {
+                // A gap at either end is where the ring would have closed.
+                let openEnd = frame.breaks.contains(0) || frame.breaks.contains(line.count)
+                if !openEnd, let first = line.first, let last = line.last, !sameLonLat(first, last) {
                     line.append(first)
                 }
-                parent.geometries.append(.lineString(line))
+                if let geometry = lineGeometry(line, breaks: frame.breaks) {
+                    parent.geometries.append(geometry)
+                }
             }
         case "outerBoundaryIs":
             if let parent, !frame.positions.isEmpty { parent.outerRing = frame.positions }
@@ -528,8 +582,9 @@ private final class KMLConverter: NSObject, XMLParserDelegate {
                 parent.geometries.append(.polygon([outer] + frame.innerRings))
             }
         case "Track":
-            if let parent, frame.positions.count >= 2 {
-                parent.geometries.append(.lineString(frame.positions))
+            if let parent, frame.positions.count >= 2,
+               let geometry = lineGeometry(frame.positions, breaks: frame.breaks) {
+                parent.geometries.append(geometry)
             }
         case "MultiTrack":
             if let parent, let geometry = combinedGeometries(frame.geometries, collapseSingle: true) {
@@ -565,6 +620,8 @@ private final class GPXElement {
     var ele: String?
     var time: String?
     var points: [[Double]] = []
+    /// Indices into `points` where one was left out.
+    var breaks: [Int] = []
     var segments: [[[Double]]] = []
 
     init(name: String, attributes: [String: String]) {
@@ -648,18 +705,19 @@ private final class GPXConverter: NSObject, XMLParserDelegate {
             guard let position = gpxPosition(frame.attributes, ele: frame.ele) else { return }
             features.append(featureObject(.point(position), frame.properties))
         case "rtept", "trkpt":
-            if let parent, let position = gpxPosition(frame.attributes, ele: frame.ele) {
+            guard let parent else { return }
+            if let position = gpxPosition(frame.attributes, ele: frame.ele) {
                 parent.points.append(position)
+            } else {
+                parent.breaks.append(parent.points.count)
             }
         case "trkseg":
             guard let parent else { return }
-            if frame.points.count >= 2 {
-                parent.segments.append(frame.points)
-            } else if let only = frame.points.first, frame.points.count == 1 {
-                parent.points.append(only)
-            }
+            let split = splitLine(frame.points, at: frame.breaks)
+            parent.segments.append(contentsOf: split.lines)
+            parent.points.append(contentsOf: split.lone)
         case "rte":
-            guard let geometry = gpxRouteGeometry(frame.points) else { return }
+            guard let geometry = lineGeometry(frame.points, breaks: frame.breaks) else { return }
             features.append(featureObject(geometry, frame.properties))
         case "trk":
             guard let geometry = gpxTrackGeometry(segments: frame.segments, stray: frame.points) else { return }
@@ -668,12 +726,6 @@ private final class GPXConverter: NSObject, XMLParserDelegate {
             break
         }
     }
-}
-
-/// Two or more route points are a LineString. One is a Point. None is skipped.
-private func gpxRouteGeometry(_ points: [[Double]]) -> GJGeometry? {
-    if points.count >= 2 { return .lineString(points) }
-    return gpxLonePoints(points)
 }
 
 /// Segments of two or more points stay a line. A shorter segment is dropped

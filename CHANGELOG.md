@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Clicking a feature highlights the whole shape. Before, a large shape was highlighted only inside the map tile that was clicked.
+- A line stops at a position that cannot be drawn and continues after it. Before, the two sides were joined by a stretch that is not in the file. An empty `gx:coord` in a KML track is a gap too. Polygons are unchanged.
+- When most of a file's positions are outside longitude and latitude, such as a file in projected meters, the map says that the coordinates are not supported. The table still lists every feature.
+- Cut, Copy, and Select All are back in the Edit menu. ⌘V still pastes GeoJSON.
+- Show on Map is unavailable for a feature that has no geometry.
+- The temporary file behind a paste is deleted when its window shows something else or closes. Files left by a crash are deleted at the next launch.
+- A file dropped on the window does not replace something opened or pasted after the drop.
+- The welcome screen fits the smallest window with room above and below.
+
 ## 1.0.0 - 2026-12-15
 
 - The Help menu opens Acknowledgements, the privacy policy, and the support page. Acknowledgements shows the bundled third-party notices as plain text. About GeoPeek shows one short centered credit. The full license text ships in the app as ThirdPartyNotices.txt.

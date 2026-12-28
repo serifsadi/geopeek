@@ -67,14 +67,25 @@ struct ViewerCommands: Commands {
                 }
             }
         }
+        // Replaced as a whole so that ⌘V belongs to Paste GeoJSON. The other
+        // items go to whatever has focus: the table, a popup, or a text field.
         CommandGroup(replacing: .pasteboard) {
+            Button("Cut") { sendToFocus(#selector(NSText.cut(_:))) }
+                .keyboardShortcut("x", modifiers: .command)
+            Button("Copy") { sendToFocus(#selector(NSText.copy(_:))) }
+                .keyboardShortcut("c", modifiers: .command)
             Button("Paste GeoJSON") {
-                if let focusedFile, let windowLoad {
+                // A panel's search field takes the text itself.
+                if NSApp.modalWindow != nil {
+                    sendToFocus(#selector(NSText.paste(_:)))
+                } else if let focusedFile, let windowLoad {
                     pasteGeoJSON(into: focusedFile, load: windowLoad)
                 }
             }
             .keyboardShortcut("v", modifiers: .command)
             .disabled(focusedFile == nil || windowLoad == nil)
+            Button("Select All") { sendToFocus(#selector(NSText.selectAll(_:))) }
+                .keyboardShortcut("a", modifiers: .command)
         }
         // The system About panel stays in the app menu. These items replace
         // the default Help item, which looks for a help book this app does not have.
@@ -90,6 +101,11 @@ struct ViewerCommands: Commands {
             }
         }
     }
+}
+
+@MainActor
+private func sendToFocus(_ action: Selector) {
+    NSApp.sendAction(action, to: nil, from: nil)
 }
 
 @MainActor
@@ -187,9 +203,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         finishedLaunching = true
+        // A crash leaves pasted files behind. Another running copy may be
+        // showing its own, and a file opened at launch may be one of them.
+        if !launchedWithFile, isOnlyInstance { PastedFile.removeAll() }
         if !launchedWithFile {
             openWelcome()
         }
+    }
+
+    /// Quit does not close the windows first, so their pastes go here.
+    func applicationWillTerminate(_ notification: Notification) {
+        if isOnlyInstance { PastedFile.removeAll() }
+    }
+
+    private var isOnlyInstance: Bool {
+        guard let id = Bundle.main.bundleIdentifier else { return false }
+        return NSRunningApplication.runningApplications(withBundleIdentifier: id)
+            .allSatisfy { $0 == .current }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
