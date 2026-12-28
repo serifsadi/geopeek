@@ -1,0 +1,5 @@
+GeoPeek 1.0.1
+
+1.0.1 (6) at 343df59b9f4e8014c431724113a388834c50f30e.
+
+New app icon and matching Finder file icon. Tables with more than 1,000 features open quickly. Clicking a feature highlights the whole shape. A gap in a line stays a gap. Cut, Copy, and Select All are back in the Edit menu. Quick Look points to the app when it cannot reach the basemap. MapLibre GL JS is 5.24.2.
