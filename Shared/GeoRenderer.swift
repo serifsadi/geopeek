@@ -1470,6 +1470,21 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
           max-width: 300px; overflow: hidden;
           text-overflow: ellipsis; vertical-align: middle;
         }
+        /* A large table draws only the rows near the view. Every row has to be
+           the same height, and the columns must not move while scrolling. */
+        #table-view.windowed { overflow-anchor: none; }
+        .windowed .attr-table { table-layout: fixed; }
+        .windowed .attr-table td, .windowed .attr-table th {
+          line-height: 18px; overflow: hidden; text-overflow: ellipsis;
+        }
+        .windowed .attr-table td { height: 37px; padding-top: 0; padding-bottom: 0; }
+        .windowed .attr-table .btn-show-map { display: flex; }
+        #row-sample {
+          position: fixed; top: 0; left: 0; visibility: hidden; pointer-events: none;
+          -webkit-user-select: none; user-select: none;
+        }
+        .attr-table tbody.gap tr, .attr-table tbody.gap tr:hover { border: none; background: none; }
+        .attr-table tbody.gap td { height: 0; padding: 0; }
         .attr-table td:first-child {
           padding: 6px 8px;
           vertical-align: middle;
@@ -1841,6 +1856,19 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
           activePopup = null;
         }
 
+        // ── Attribute table ──────────────────────────────────
+        // Up to this many rows are drawn at once. Above it, only the rows
+        // near the view are, because WebKit takes seconds to lay out the rest.
+        var DRAW_ALL_ROWS = 1000;
+        // WebKit cannot lay out a box much taller than 33 million px.
+        var MAX_TABLE_HEIGHT = 3e7;
+        // Rows that a selection may keep drawn while the table scrolls.
+        var MAX_SELECTED_ROWS = 2000;
+        var tableKeys = [];
+        // 0 while every row is drawn.
+        var tableRowHeight = 0;
+        var drawnFirst = 0, drawnLast = 0;
+
         // ── View toggle state ────────────────────────────────
         var currentView = 'map';
         var tableBuilt  = false;
@@ -1848,14 +1876,10 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
         var selectedFeatureIndex = -1;
 
         function selectRow(idx) {
-          if (tableBuilt) {
-            var prev = document.querySelector('.attr-table tbody tr.selected');
-            if (prev) prev.classList.remove('selected');
-            if (idx >= 0) {
-              var r = document.getElementById('row-' + idx);
-              if (r) r.classList.add('selected');
-            }
-          }
+          var prev = document.querySelector('.attr-table tbody tr.selected');
+          if (prev) prev.classList.remove('selected');
+          var row = document.getElementById('row-' + idx);
+          if (row) row.classList.add('selected');
           selectedFeatureIndex = idx;
         }
 
@@ -1906,6 +1930,87 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
           return n ? b : null;
         }
 
+        // Which of `count` rows to draw, and the empty space above and below
+        // them. When the rows are taller than `maxHeight`, the scroll bar is
+        // compressed so that the last row can still be reached.
+        function tableWindow(scrollTop, view, count, rowHeight, extra, maxHeight) {
+          var full  = count * rowHeight;
+          var total = Math.min(full, maxHeight);
+          var range = Math.max(0, total - view);
+          var at    = Math.min(Math.max(0, scrollTop), range);
+          var pos   = range > 0 ? at * (full - view) / range : 0;
+          var first = Math.max(0, Math.floor(pos / rowHeight) - extra);
+          var last  = Math.min(count, Math.ceil((pos + view) / rowHeight) + extra);
+          var drawn = (last - first) * rowHeight;
+          var top   = Math.max(0, Math.min(at - (pos - first * rowHeight), total - drawn));
+          return { first: first, last: last, top: top, bottom: Math.max(0, total - top - drawn) };
+        }
+
+        // Row at the top of the view for a scroll offset. Has a fraction.
+        function rowAtScroll(scrollTop, view, count, rowHeight, maxHeight) {
+          var full = count * rowHeight, range = Math.min(full, maxHeight) - view;
+          return range > 0 ? scrollTop * (full - view) / range / rowHeight : 0;
+        }
+
+        // The scroll offset that puts `row` at the top of the view.
+        function scrollForRow(row, view, count, rowHeight, maxHeight) {
+          var full = count * rowHeight;
+          if (full <= view) return 0;
+          var pos = Math.max(0, Math.min(row * rowHeight, full - view));
+          return pos * (Math.min(full, maxHeight) - view) / (full - view);
+        }
+
+        function typeText(f) {
+          var type = (f.geometry && f.geometry.type) || '\\u2014';
+          return typeLabels[type] || type;
+        }
+
+        // Null when the feature has no value for this column.
+        function cellText(f, key) {
+          var p = f.properties;
+          if (!p || !Object.prototype.hasOwnProperty.call(p, key) || p[key] === null) return null;
+          var v = p[key];
+          return typeof v === 'object' ? JSON.stringify(v) : String(v);
+        }
+
+        // The header and the first `count` rows as tab-separated text, for Copy.
+        function tableText(count) {
+          function flat(s) { return s === null ? '' : s.replace(/[\\t\\r\\n]+/g, ' '); }
+          var lines = [['#', 'Type'].concat(tableKeys.map(flat)).join('\\t')];
+          features.slice(0, count).forEach(function(f, i) {
+            var cells = [i + 1, typeText(f)];
+            tableKeys.forEach(function(k) { cells.push(flat(cellText(f, k))); });
+            lines.push(cells.join('\\t'));
+          });
+          return lines.join('\\n') + '\\n';
+        }
+
+        function rowHTML(i) {
+          var mapIcon = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1 4l4.5-2.5 5 2.5L15 1.5v11L10.5 15l-5-2.5L1 15z"/><path d="M5.5 1.5v11M10.5 4v11"/></svg>';
+          var f = features[i];
+          var h = '<tr id="row-' + i + '" data-idx="' + i + '" aria-rowindex="' + (i + 2) + '"' +
+            (i === selectedFeatureIndex ? ' class="selected"' : '') +
+            '><td><button class="btn-show-map" data-idx="' + i + '"' +
+            (hasLocation(f) ? ' title="Show on Map"' : ' title="No location to show" disabled') + '>' + mapIcon + '</button></td>' +
+            '<td>' + (i + 1) + '</td>' +
+            '<td><span class="attr-type">' + esc(typeText(f)) + '</span></td>';
+          tableKeys.forEach(function(k) {
+            var text = cellText(f, k);
+            if (text === null) {
+              h += '<td style="color:var(--label3)">\\u2014</td>';
+            } else {
+              h += (typeof f.properties[k] === 'object' ? '<td class="attr-val-mono">' : '<td>') + esc(text) + '</td>';
+            }
+          });
+          return h + '</tr>';
+        }
+
+        function rowsHTML(first, last) {
+          var h = '';
+          for (var i = first; i < last; i++) h += rowHTML(i);
+          return h;
+        }
+
         function buildTable() {
           var el = document.getElementById('table-view');
           if (!features.length) {
@@ -1918,68 +2023,210 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
             features.length.toLocaleString() + ' feature' + (features.length !== 1 ? 's' : '') + '\\u2026</div>';
           tableBuilt = true;
           setTimeout(function() {
-            var allKeys = [], ks = {};
+            // Row and column sizes cannot be measured while the table is hidden.
+            if (currentView !== 'table') { tableBuilt = false; return; }
+            var seen = Object.create(null);
+            tableKeys = [];
             features.forEach(function(f) {
               Object.keys(f.properties || {}).forEach(function(k) {
-                if (k !== '__idx' && !ks[k]) { ks[k] = true; allKeys.push(k); }
+                if (k !== '__idx' && !seen[k]) { seen[k] = true; tableKeys.push(k); }
               });
             });
-            var mapIcon = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1 4l4.5-2.5 5 2.5L15 1.5v11L10.5 15l-5-2.5L1 15z"/><path d="M5.5 1.5v11M10.5 4v11"/></svg>';
-            var h = '<table class="attr-table"><thead><tr><th></th><th>#</th><th>Type</th>';
-            allKeys.forEach(function(k) { h += '<th>' + esc(k) + '</th>'; });
-            h += '</tr></thead><tbody>';
-            features.forEach(function(f, i) {
-              var gt = (f.geometry && f.geometry.type) || '\\u2014';
-              var p  = f.properties || {};
-              h += '<tr id="row-' + i + '" data-idx="' + i + '"';
-              if (i === selectedFeatureIndex) h += ' class="selected"';
-              h += '><td><button class="btn-show-map" data-idx="' + i + '"' +
-                (hasLocation(f) ? ' title="Show on Map"' : ' title="No location to show" disabled') + '>' + mapIcon + '</button></td>';
-              h += '<td>' + (i + 1) + '</td>';
-              h += '<td><span class="attr-type">' + esc(typeLabels[gt] || gt) + '</span></td>';
-              allKeys.forEach(function(k) {
-                var v = p[k];
-                if (v === undefined || v === null) {
-                  h += '<td style="color:var(--label3)">\\u2014</td>';
-                } else if (typeof v === 'object') {
-                  h += '<td class="attr-val-mono">' + esc(JSON.stringify(v)) + '</td>';
-                } else {
-                  h += '<td>' + esc(String(v)) + '</td>';
-                }
-              });
-              h += '</tr>';
-            });
-            h += '</tbody></table>';
-            el.innerHTML = h;
-            el.querySelectorAll('.btn-show-map').forEach(function(btn) {
-              btn.addEventListener('click', function(e) {
-                e.stopPropagation();
-                var idx = parseInt(this.dataset.idx);
-                selectRow(idx);
-                var f = features[idx];
-                if (f) {
-                  map.getSource('highlight').setData(f);
-                  // Switch to map first, then fit bounds after resize
-                  toggleView('map');
-                  setTimeout(function() {
-                    map.resize();
-                    var fb = featureBounds(f);
-                    if (fb) {
-                      var sw = fb.getSouthWest(), ne = fb.getNorthEast();
-                      if (sw.lng === ne.lng && sw.lat === ne.lat)
-                        map.flyTo({ center: [sw.lng, sw.lat], zoom: 14 });
-                      else
-                        map.fitBounds(fb, { padding: 80, maxZoom: 16 });
-                    }
-                  }, 50);
-                }
-              });
-            });
-            if (selectedFeatureIndex >= 0) {
-              var sr = document.getElementById('row-' + selectedFeatureIndex);
-              if (sr) { sr.classList.add('selected'); sr.scrollIntoView({ block: 'center' }); }
+            var windowed = features.length > DRAW_ALL_ROWS;
+            var head = '<thead><tr><th></th><th>#</th><th>Type</th>';
+            tableKeys.forEach(function(k) { head += '<th>' + esc(k) + '</th>'; });
+            head += '</tr></thead>';
+            el.classList.toggle('windowed', windowed);
+            if (windowed) {
+              buildWindowedTable(el, head);
+            } else {
+              el.innerHTML = '<table class="attr-table">' + head + '<tbody>' + rowsHTML(0, features.length) + '</tbody></table>';
             }
+            if (selectedFeatureIndex >= 0) showRow(selectedFeatureIndex);
           }, 16);
+        }
+
+        function buildWindowedTable(el, head) {
+          // The browser sizes the columns once, from the widest text in each.
+          var ctx = document.createElement('canvas').getContext('2d');
+          ctx.font = "12px -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif";
+          var type = '';
+          var widest = tableKeys.map(function() { return { width: 0, text: '', object: '' }; });
+          features.forEach(function(f) {
+            var t = typeText(f);
+            if (t.length > type.length) type = t;
+            tableKeys.forEach(function(k, c) {
+              var text = cellText(f, k), best = widest[c];
+              if (text === null) return;
+              if (typeof f.properties[k] === 'object') {
+                // Monospaced, so the longest is the widest.
+                if (text.length > best.object.length) best.object = text;
+                return;
+              }
+              // Cells stop at 300px, and no character is wider than 16px.
+              if (best.width >= 300 || text.length * 16 <= best.width) return;
+              var width = ctx.measureText(text.slice(0, 400)).width;
+              if (width > best.width) { best.width = width; best.text = text; }
+            });
+          });
+          el.classList.remove('windowed');
+          el.innerHTML = '<table class="attr-table">' + head + '<tbody><tr><td><div style="width:24px"></div></td><td>' +
+            features.length + '</td><td><span class="attr-type">' + esc(type) + '</span></td>' +
+            widest.map(function(best) {
+              return '<td><div>' + esc(best.text.slice(0, 400)) + '</div>' +
+                '<div class="attr-val-mono" style="font-size:12px">' + esc(best.object.slice(0, 400)) + '</div></td>';
+            }).join('') + '</tr></tbody></table>';
+          var table = el.querySelector('table');
+          table.style.width = 'auto';
+          var widths = Array.prototype.map.call(table.querySelectorAll('th'), function(th) {
+            return Math.ceil(th.getBoundingClientRect().width) + 1;
+          });
+          var total = widths.reduce(function(a, b) { return a + b; }, 0);
+
+          el.classList.add('windowed');
+          var gap = '<tbody class="gap" aria-hidden="true"><tr><td colspan="' + widths.length + '"></td></tr></tbody>';
+          el.innerHTML = '<table class="attr-table" aria-rowcount="' + (features.length + 1) + '" style="min-width:' + total + 'px">' +
+            '<colgroup>' + widths.map(function(w) { return '<col style="width:' + w + 'px">'; }).join('') + '</colgroup>' +
+            head + gap + '<tbody class="rows">' + rowsHTML(0, 50) + '</tbody>' + gap + '</table>';
+          drawnFirst = 0; drawnLast = 50;
+          var sample = document.getElementById('row-sample') || document.body.appendChild(document.createElement('div'));
+          sample.id = 'row-sample';
+          sample.className = 'windowed';
+          sample.setAttribute('aria-hidden', 'true');
+          sample.innerHTML = '<table class="attr-table"><tbody><tr><td>0</td></tr><tr><td>0</td></tr></tbody></table>';
+          tableRowHeight = sample.querySelector('tr').getBoundingClientRect().height;
+          drawRows();
+        }
+
+        // Height left for rows under the sticky header.
+        function rowsViewHeight(el) {
+          return Math.max(0, el.clientHeight - el.querySelector('thead').offsetHeight);
+        }
+
+        function headerSelected() {
+          var sel = window.getSelection();
+          return sel.rangeCount > 0 && !sel.isCollapsed &&
+            sel.containsNode(document.querySelectorAll('.attr-table th')[1], true);
+        }
+
+        // True when the selection covers the header and the last drawn row.
+        // That row is outside the view unless it is the last one in the file,
+        // so only Select All, or a drag over the whole table, does this.
+        function wholeTableSelected() {
+          var last = document.querySelector('.attr-table .rows').lastElementChild;
+          return !!last && headerSelected() && window.getSelection().containsNode(last.lastElementChild, true);
+        }
+
+        // Indexes of the drawn rows that the selection touches, or null.
+        function selectedRows() {
+          var sel = window.getSelection();
+          if (!sel.rangeCount) return null;
+          var first = -1, last = -1;
+          Array.prototype.forEach.call(document.querySelector('.attr-table .rows').rows, function(row) {
+            if (!sel.containsNode(row, true)) return;
+            if (first < 0) first = +row.dataset.idx;
+            last = +row.dataset.idx + 1;
+          });
+          return first < 0 ? null : { first: first, last: last };
+        }
+
+        // Row height depends on the display scale, so it changes when the window
+        // moves to another display. Keeps the same rows in view.
+        function measureRows(el) {
+          // WebKit rounds sizes and positions far down a tall page by a pixel
+          // or two, so the row that is measured is outside the table.
+          var height = document.querySelector('#row-sample tr').getBoundingClientRect().height;
+          if (!(height > 0) || Math.abs(height - tableRowHeight) < 0.001) return;
+          var view = rowsViewHeight(el);
+          var top  = rowAtScroll(el.scrollTop, view, features.length, tableRowHeight, MAX_TABLE_HEIGHT);
+          tableRowHeight = height;
+          // Makes room to scroll. The caller sets the real heights.
+          var gaps = el.querySelectorAll('.gap tr');
+          gaps[0].style.height = '0px';
+          gaps[1].style.height = Math.min(features.length * height, MAX_TABLE_HEIGHT) + 'px';
+          el.scrollTop = scrollForRow(top, view, features.length, height, MAX_TABLE_HEIGHT);
+        }
+
+        // Draws the rows for the current scroll position. Rows that stay are
+        // not replaced, so hovering and selecting text keep working.
+        function drawRows() {
+          if (!tableRowHeight || currentView !== 'table') return;
+          var el    = document.getElementById('table-view');
+          measureRows(el);
+          var view  = rowsViewHeight(el);
+          var extra = Math.max(20, Math.ceil(view / tableRowHeight));
+          var w = tableWindow(el.scrollTop, view, features.length, tableRowHeight, extra, MAX_TABLE_HEIGHT);
+          var gaps = el.querySelectorAll('.gap tr');
+          if (w.first === drawnFirst && w.last === drawnLast) {
+            gaps[0].style.height = w.top + 'px';
+            gaps[1].style.height = w.bottom + 'px';
+            return;
+          }
+          var sel   = window.getSelection();
+          var whole = wholeTableSelected();
+          var kept  = whole ? null : selectedRows();
+          if (kept && (kept.first < w.first || kept.last > w.last)) {
+            var first = Math.min(kept.first, w.first), last = Math.max(kept.last, w.last);
+            var above = (w.first - first) * tableRowHeight, below = (last - w.last) * tableRowHeight;
+            if (!sel.isCollapsed && last - first <= MAX_SELECTED_ROWS && above <= w.top && below <= w.bottom + 1) {
+              w = { first: first, last: last, top: w.top - above, bottom: Math.max(0, w.bottom - below) };
+            } else {
+              // Dropping only some of the selected rows would copy less than
+              // was selected without saying so.
+              sel.removeAllRanges();
+            }
+          }
+
+          var body = el.querySelector('.rows');
+          if (w.first >= drawnLast || w.last <= drawnFirst) {
+            body.innerHTML = rowsHTML(w.first, w.last);
+          } else {
+            while (drawnFirst < w.first) { body.firstElementChild.remove(); drawnFirst++; }
+            while (drawnLast > w.last)   { body.lastElementChild.remove(); drawnLast--; }
+            if (w.first < drawnFirst) body.insertAdjacentHTML('afterbegin', rowsHTML(w.first, drawnFirst));
+            if (w.last > drawnLast)   body.insertAdjacentHTML('beforeend', rowsHTML(drawnLast, w.last));
+          }
+          drawnFirst = w.first;
+          drawnLast  = w.last;
+          gaps[0].style.height = w.top + 'px';
+          gaps[1].style.height = w.bottom + 'px';
+          if (whole) sel.selectAllChildren(el);
+        }
+
+        // Scrolls so that a row is in the middle of the table.
+        function showRow(idx) {
+          if (tableRowHeight) {
+            var el    = document.getElementById('table-view');
+            var view  = rowsViewHeight(el);
+            var top   = idx + 0.5 - view / 2 / tableRowHeight;
+            // The spacers must be in place before the table can scroll there.
+            drawRows();
+            el.scrollTop = scrollForRow(top, view, features.length, tableRowHeight, MAX_TABLE_HEIGHT);
+            drawRows();
+            return;
+          }
+          var row = document.getElementById('row-' + idx);
+          if (row) row.scrollIntoView({ block: 'center' });
+        }
+
+        function showOnMap(idx) {
+          var f = features[idx];
+          if (!f) return;
+          selectRow(idx);
+          map.getSource('highlight').setData(f);
+          // Switch to map first, then fit bounds after resize
+          toggleView('map');
+          setTimeout(function() {
+            map.resize();
+            var fb = featureBounds(f);
+            if (fb) {
+              var sw = fb.getSouthWest(), ne = fb.getNorthEast();
+              if (sw.lng === ne.lng && sw.lat === ne.lat)
+                map.flyTo({ center: [sw.lng, sw.lat], zoom: 14 });
+              else
+                map.fitBounds(fb, { padding: 80, maxZoom: 16 });
+            }
+          }, 50);
         }
 
         function toggleView(view) {
@@ -1998,10 +2245,8 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
             coordsEl.style.display = 'none';
             document.getElementById('btn-map').classList.remove('active');
             document.getElementById('btn-table').classList.add('active');
-            if (selectedFeatureIndex >= 0) {
-              var sr = document.getElementById('row-' + selectedFeatureIndex);
-              if (sr) sr.scrollIntoView({ block: 'center' });
-            }
+            drawRows();
+            if (selectedFeatureIndex >= 0) showRow(selectedFeatureIndex);
           } else {
             tableEl.style.display  = 'none';
             mapEl.style.display    = 'block';
@@ -2016,6 +2261,22 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
 
         document.getElementById('btn-map').onclick  = function() { toggleView('map'); };
         document.getElementById('btn-table').onclick = function() { toggleView('table'); };
+        document.getElementById('table-view').addEventListener('click', function(e) {
+          var btn = e.target.closest('.btn-show-map');
+          if (btn && !btn.disabled) showOnMap(+btn.dataset.idx);
+        });
+        document.getElementById('table-view').addEventListener('scroll', drawRows);
+        window.addEventListener('resize', drawRows);
+        // Only some rows of a large table are in the page. A selection that
+        // starts at the header also covers the rows above the drawn ones, so
+        // Copy takes the text from the file.
+        document.addEventListener('copy', function(e) {
+          if (!tableRowHeight || currentView !== 'table' || !headerSelected()) return;
+          var rows = wholeTableSelected() ? { last: features.length } : selectedRows();
+          if (!rows) return;
+          e.clipboardData.setData('text/plain', tableText(rows.last));
+          e.preventDefault();
+        });
 
         map.on('load', function() {
 
