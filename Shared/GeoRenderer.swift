@@ -1955,11 +1955,11 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
           return typeof v === 'object' ? JSON.stringify(v) : String(v);
         }
 
-        // The whole table as tab-separated text, for Copy after Select All.
-        function tableText() {
+        // The header and the first `count` rows as tab-separated text, for Copy.
+        function tableText(count) {
           function flat(s) { return s === null ? '' : s.replace(/[\\t\\r\\n]+/g, ' '); }
           var lines = [['#', 'Type'].concat(tableKeys.map(flat)).join('\\t')];
-          features.forEach(function(f, i) {
+          features.slice(0, count).forEach(function(f, i) {
             var cells = [i + 1, typeText(f)];
             tableKeys.forEach(function(k) { cells.push(flat(cellText(f, k))); });
             lines.push(cells.join('\\t'));
@@ -2071,8 +2071,7 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
             '<colgroup>' + widths.map(function(w) { return '<col style="width:' + w + 'px">'; }).join('') + '</colgroup>' +
             head + gap + '<tbody class="rows">' + rowsHTML(0, 50) + '</tbody>' + gap + '</table>';
           drawnFirst = 0; drawnLast = 50;
-          var rows = el.querySelector('.rows').rows;
-          tableRowHeight = (rows[49].getBoundingClientRect().top - rows[0].getBoundingClientRect().top) / 49;
+          tableRowHeight = 37;
           drawRows();
         }
 
@@ -2081,15 +2080,18 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
           return Math.max(0, el.clientHeight - el.querySelector('thead').offsetHeight);
         }
 
+        function headerSelected() {
+          var sel = window.getSelection();
+          return sel.rangeCount > 0 && !sel.isCollapsed &&
+            sel.containsNode(document.querySelectorAll('.attr-table th')[1], true);
+        }
+
         // True when the selection covers the header and the last drawn row.
         // That row is outside the view unless it is the last one in the file,
         // so only Select All, or a drag over the whole table, does this.
         function wholeTableSelected() {
-          var sel = window.getSelection();
-          if (!sel.rangeCount || sel.isCollapsed) return false;
           var last = document.querySelector('.attr-table .rows').lastElementChild;
-          return sel.containsNode(document.querySelectorAll('.attr-table th')[1], true) &&
-            !!last && sel.containsNode(last.lastElementChild, true);
+          return !!last && headerSelected() && window.getSelection().containsNode(last.lastElementChild, true);
         }
 
         // Indexes of the drawn rows that the selection touches, or null.
@@ -2105,14 +2107,35 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
           return first < 0 ? null : { first: first, last: last };
         }
 
+        // Row height depends on the display scale, so it changes when the window
+        // moves to another display. Keeps the same rows in view.
+        function measureRows(el) {
+          var rows = el.querySelector('.rows').rows, n = rows.length - 1;
+          var height = (rows[n].getBoundingClientRect().top - rows[0].getBoundingClientRect().top) / n;
+          if (!(height > 0) || Math.abs(height - tableRowHeight) < 0.001) return;
+          var at = el.scrollTop * height / tableRowHeight;
+          tableRowHeight = height;
+          if (features.length * height <= MAX_TABLE_HEIGHT) {
+            el.querySelectorAll('.gap tr')[1].style.height = (features.length - drawnFirst) * height + 'px';
+            el.scrollTop = at;
+          }
+        }
+
         // Draws the rows for the current scroll position. Rows that stay are
         // not replaced, so hovering and selecting text keep working.
         function drawRows() {
           if (!tableRowHeight || currentView !== 'table') return;
           var el    = document.getElementById('table-view');
+          measureRows(el);
           var view  = rowsViewHeight(el);
           var extra = Math.max(20, Math.ceil(view / tableRowHeight));
           var w = tableWindow(el.scrollTop, view, features.length, tableRowHeight, extra, MAX_TABLE_HEIGHT);
+          var gaps = el.querySelectorAll('.gap tr');
+          if (w.first === drawnFirst && w.last === drawnLast) {
+            gaps[0].style.height = w.top + 'px';
+            gaps[1].style.height = w.bottom + 'px';
+            return;
+          }
           var sel   = window.getSelection();
           var whole = wholeTableSelected();
           var kept  = whole ? null : selectedRows();
@@ -2139,7 +2162,6 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
           }
           drawnFirst = w.first;
           drawnLast  = w.last;
-          var gaps = el.querySelectorAll('.gap tr');
           gaps[0].style.height = w.top + 'px';
           gaps[1].style.height = w.bottom + 'px';
           if (whole) sel.selectAllChildren(el);
@@ -2221,11 +2243,14 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
         });
         document.getElementById('table-view').addEventListener('scroll', drawRows);
         window.addEventListener('resize', drawRows);
-        // Only some rows of a large table are in the page, so Select All and
-        // Copy take the text from the file.
+        // Only some rows of a large table are in the page. A selection that
+        // starts at the header also covers the rows above the drawn ones, so
+        // Copy takes the text from the file.
         document.addEventListener('copy', function(e) {
-          if (!tableRowHeight || currentView !== 'table' || !wholeTableSelected()) return;
-          e.clipboardData.setData('text/plain', tableText());
+          if (!tableRowHeight || currentView !== 'table' || !headerSelected()) return;
+          var rows = wholeTableSelected() ? { last: features.length } : selectedRows();
+          if (!rows) return;
+          e.clipboardData.setData('text/plain', tableText(rows.last));
           e.preventDefault();
         });
 

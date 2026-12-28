@@ -1130,7 +1130,8 @@ func checkPageScript() throws {
       if (w.top > at || shown < at + 400) throw new Error('gap at ' + at + ' ' + JSON.stringify(w));
       if (Math.abs(shown + w.bottom - 1e7) > 0.01) throw new Error('height at ' + at);
     });
-    same(tableText(), '#\\tType\\ta\\tconstructor\\n1\\tPoint\\tx y z\\t{"b":1}\\n2\\t\\u2014\\t0\\t\\n', 'text');
+    same(tableText(2), '#\\tType\\ta\\tconstructor\\n1\\tPoint\\tx y z\\t{"b":1}\\n2\\t\\u2014\\t0\\t\\n', 'text');
+    same(tableText(1).split('\\n').length, 3, 'first row only');
     """, name: "geopeek-table.js", label: "table")
     check(page.contains("setData(highlightData(hits[0]))"), "the click handler highlights the tile's clipped shape")
 }
