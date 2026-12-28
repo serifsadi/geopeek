@@ -452,8 +452,9 @@ enum MapHost {
     case app
     case quickLook
 
-    /// Text of the chip that appears only when the basemap did not load.
-    var basemapNotice: String {
+    /// Text of the chip when no server answered. A server that answered with an
+    /// error fails in the app too, so that chip is "Basemap unavailable" in both.
+    var unreachableBasemapNotice: String {
         switch self {
         case .app: "Basemap unavailable"
         case .quickLook: "See the map in GeoPeek"
@@ -1262,7 +1263,7 @@ func makeMapHTML(meta: GeoJSONMeta, host: MapHost = .app) -> String {
     // Counts, bounds, and geometry type names cross into JS as one JSON
     // value. No file-derived string is interpolated into the template.
     let metaJSON = scriptSafeJSONObject(mapMetaObject(meta))
-    let basemapNotice = scriptSafeJSONString(host.basemapNotice)
+    let unreachableNotice = scriptSafeJSONString(host.unreachableBasemapNotice)
 
     return """
     <!DOCTYPE html>
@@ -1677,11 +1678,11 @@ func makeMapHTML(meta: GeoJSONMeta, host: MapHost = .app) -> String {
         var basemapAppliedGeneration = -1;
         var basemapAppliedURL = '';
 
-        function showBasemapNotice() {
+        function showBasemapNotice(answered) {
           var el = document.getElementById('basemap-notice');
           if (!el) return;
-          // Fixed label. Error text goes to the log, never the page.
-          el.textContent = \(basemapNotice);
+          // Fixed labels. Error text goes to the log, never the page.
+          el.textContent = answered ? 'Basemap unavailable' : \(unreachableNotice);
           el.hidden = false;
         }
 
@@ -1696,11 +1697,12 @@ func makeMapHTML(meta: GeoJSONMeta, host: MapHost = .app) -> String {
           }
         }
 
-        function noteBasemapFailure(generation, message, url) {
+        // `answered` is true when a server replied, so the network is not the cause.
+        function noteBasemapFailure(generation, message, url, answered) {
           if (generation !== basemapGeneration) return;
           if (basemapNotedFailure === generation) return;
           basemapNotedFailure = generation;
-          showBasemapNotice();
+          showBasemapNotice(answered);
           postBasemap({
             ok: false,
             message: String(message || 'basemap failed'),
@@ -1758,13 +1760,15 @@ func makeMapHTML(meta: GeoJSONMeta, host: MapHost = .app) -> String {
             noteBasemapFailure(generation, 'fetch unavailable', url);
             return;
           }
+          var answered = false;
           fetch(url).then(function(response) {
+            answered = true;
             if (!response.ok) throw new Error('HTTP ' + response.status);
             return response.json();
           }).then(function(style) {
             if (generation !== basemapGeneration) return;
             if (!style || style.version !== 8) {
-              noteBasemapFailure(generation, 'style document was not a MapLibre style', url);
+              noteBasemapFailure(generation, 'style document was not a MapLibre style', url, true);
               return;
             }
             basemapAppliedGeneration = generation;
@@ -1773,11 +1777,11 @@ func makeMapHTML(meta: GeoJSONMeta, host: MapHost = .app) -> String {
               map.setStyle(style, { diff: false, validate: false, transformStyle: keepDataLayers });
             } catch (err) {
               if (basemapAppliedGeneration === generation) basemapAppliedGeneration = -1;
-              noteBasemapFailure(generation, err && err.message ? String(err.message) : 'setStyle failed', url);
+              noteBasemapFailure(generation, err && err.message ? String(err.message) : 'setStyle failed', url, true);
             }
           }).catch(function(err) {
             var message = err && err.message ? String(err.message) : 'fetch failed';
-            noteBasemapFailure(generation, message, url);
+            noteBasemapFailure(generation, message, url, answered);
           });
         }
 
@@ -1809,7 +1813,8 @@ func makeMapHTML(meta: GeoJSONMeta, host: MapHost = .app) -> String {
           var info = basemapErrorInfo(e);
           if (!info) return;
           var generation = basemapAppliedGeneration > 0 ? basemapAppliedGeneration : basemapGeneration;
-          noteBasemapFailure(generation, info.message, info.url || basemapAppliedURL);
+          noteBasemapFailure(generation, info.message, info.url || basemapAppliedURL,
+                             e.error.status > 0);
         });
 
         map.on('style.load', function() {

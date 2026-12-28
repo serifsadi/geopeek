@@ -129,7 +129,7 @@ killall QuickLookUIService
 brew trust --cask serifsadi/geopeek/geopeek
 ```
 
-**Basemap unavailable.** The chip means the OpenFreeMap style, or a tile, glyph, or sprite it names, did not load. The geometry stays on the plain background. In Quick Look the chip says "See the map in GeoPeek". macOS limits network access in Quick Look extensions, so the basemap may not load there on some networks. The reason is in the log:
+**Basemap unavailable.** The chip means the OpenFreeMap style, or a tile, glyph, or sprite it names, did not load. The geometry stays on the plain background. macOS limits network access in Quick Look extensions, so the basemap may not load there on some networks. The chip then says "See the map in GeoPeek". The reason is in the log:
 
 ```bash
 log stream --level info --predicate 'subsystem BEGINSWITH "dev.serifsadi.GeoPeek"'

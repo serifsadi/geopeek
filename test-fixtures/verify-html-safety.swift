@@ -238,11 +238,10 @@ check(html.contains("https://tiles.openfreemap.org/styles/dark"), "missing OpenF
 check(html.contains("https://tiles.openfreemap.org/styles/positron"), "missing OpenFreeMap positron style")
 check(html.contains("function plainStyle"), "missing plain-background fallback")
 check(html.contains("id=\"basemap-notice\""), "missing basemap notice")
-check(html.contains("el.textContent = \"Basemap unavailable\""), "basemap notice must be set with textContent")
+check(html.contains("el.textContent = answered ? 'Basemap unavailable' : \"Basemap unavailable\""), "basemap notice must be set with textContent")
 let quickLookHTML = makeMapHTML(meta: meta, host: .quickLook)
-check(quickLookHTML.contains("el.textContent = \"See the map in GeoPeek\""),
+check(quickLookHTML.contains("el.textContent = answered ? 'Basemap unavailable' : \"See the map in GeoPeek\""),
       "Quick Look notice does not point to the app")
-check(!quickLookHTML.contains("Basemap unavailable"), "Quick Look still says the basemap is unavailable")
 check(quickLookHTML.replacingOccurrences(of: "See the map in GeoPeek", with: "Basemap unavailable") == html,
       "the Quick Look page differs from the app page in more than the notice")
 check(!html.contains("basemap-notice').innerHTML") && !html.contains("notice.innerHTML"),
