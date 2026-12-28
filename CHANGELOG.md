@@ -11,6 +11,7 @@
 - A file dropped on the window does not replace something opened or pasted after the drop.
 - The welcome screen fits the smallest window with room above and below.
 - The table opens quickly for files with more than 1,000 features. It draws only the rows near the view. Select All and Copy still copy every row, as tab-separated text. Smaller tables are unchanged.
+- New app icon, with an orange handle and the map behind the magnifier. It fills the same space as other Mac icons at every size. Finder shows the same drawing on GeoJSON, KML, KMZ, and GPX files, without the white border.
 
 ## 1.0.0 - 2026-12-15
 

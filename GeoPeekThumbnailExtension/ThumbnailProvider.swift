@@ -69,11 +69,30 @@ class ThumbnailProvider: QLThumbnailProvider {
                 icon.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1,
                           respectFlipped: true,
                           hints: [.interpolation: NSImageInterpolation.high])
+                Self.darkenEdge(of: rect)
             } else {
                 Self.drawFallback(in: rect)
             }
             return true
         })
+    }
+
+    /// Finder draws a one-point line, about 30% white, around every thumbnail.
+    /// On black, that line comes out close to the icon's own background, so it
+    /// does not show as a light frame. Finder also shrinks the thumbnail to
+    /// about 7/8, and the edge is wider by as much.
+    ///
+    /// The request does not say who asked. A client that adds no line shows the
+    /// edge as a thin black outline on the dark icon. That is accepted, because
+    /// a lighter edge would bring the light frame back in Finder.
+    private static func darkenEdge(of rect: NSRect) {
+        let width = 8.0 / 7
+        let radius = min(rect.width / 8, 5)
+        let edge = NSBezierPath(rect: rect)
+        edge.append(NSBezierPath(roundedRect: rect.insetBy(dx: width, dy: width), xRadius: radius, yRadius: radius))
+        edge.windingRule = .evenOdd
+        NSColor.black.setFill()
+        edge.fill()
     }
 
     /// Use the requested maximum, in points, so the reply matches the size
