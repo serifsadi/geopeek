@@ -16,7 +16,7 @@ The full list is in [CHANGELOG.md](https://github.com/serifsadi/geopeek/blob/mai
 
 `brew install --cask serifsadi/geopeek/geopeek`, or download **GeoPeek-1.0.1.dmg**, open it, and drag GeoPeek to Applications.
 
-GeoPeek is also on the [Mac App Store](https://apps.apple.com/app/id6839084436) as a one-time purchase, with the same features.
+GeoPeek is also on the [Mac App Store](https://apps.apple.com/app/id6839084436) as a one-time purchase.
 
 SHA-256 (GeoPeek-1.0.1.dmg): `2cd895147a27e43d5eeb37b4d7e9dcee8f0f5e8e49c1b20f8c76f7422904167f`
 
