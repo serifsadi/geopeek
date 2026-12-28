@@ -1108,7 +1108,12 @@ func checkBasemapNotice() throws {
         (async function() {
           await expect(function() { return Promise.reject(new TypeError('Load failed')); }, '\(unreachable)');
           await expect(async function() { return { ok: false, status: 503 }; }, 'Basemap unavailable');
-          await expect(async function() { return { ok: true, json: async function() { return {}; } }; }, 'Basemap unavailable');
+          await expect(async function() { return { ok: true, text: async function() { return '{}'; } }; }, 'Basemap unavailable');
+          await expect(async function() { return { ok: true, text: async function() { return '<html>'; } }; }, 'Basemap unavailable');
+          await expect(async function() { return { ok: true, text: function() { return Promise.reject(new TypeError('Load failed')); } }; }, '\(unreachable)');
+          globalThis.fetch = undefined;
+          applyBasemap(true);
+          if (el.textContent !== 'Basemap unavailable') throw new Error('no fetch / ' + el.textContent);
         })().catch(function(e) { console.error(e); process.exit(1); });
         """, name: "geopeek-basemap.js", label: "basemap notice")
     }

@@ -1757,14 +1757,18 @@ func makeMapHTML(meta: GeoJSONMeta, host: MapHost = .app) -> String {
           var generation = ++basemapGeneration;
           var url = basemapURL(dark);
           if (typeof fetch !== 'function') {
-            noteBasemapFailure(generation, 'fetch unavailable', url);
+            noteBasemapFailure(generation, 'fetch unavailable', url, true);
             return;
           }
           var answered = false;
           fetch(url).then(function(response) {
-            answered = true;
+            answered = !response.ok;
             if (!response.ok) throw new Error('HTTP ' + response.status);
-            return response.json();
+            return response.text();
+          }).then(function(text) {
+            // The whole reply is here. A connection cut before this is a network failure.
+            answered = true;
+            return JSON.parse(text);
           }).then(function(style) {
             if (generation !== basemapGeneration) return;
             if (!style || style.version !== 8) {
