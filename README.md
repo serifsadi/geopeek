@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="GeoPeek/Assets.xcassets/AppIcon.appiconset/icon_256x256@2x.png" width="128" height="128" alt="GeoPeek icon">
+  <img src=".github/images/icon.png" width="128" height="128" alt="GeoPeek icon">
 </p>
 
 <h1 align="center">GeoPeek</h1>

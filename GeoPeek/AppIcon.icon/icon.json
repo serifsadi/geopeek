@@ -1,0 +1,89 @@
+{
+  "fill": {
+    "solid": "srgb:0.16000,0.20000,0.28000,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "5-rim-and-reflections.png",
+          "name": "5-rim-and-reflections",
+          "glass": false
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      },
+      "specular": false
+    },
+    {
+      "layers": [
+        {
+          "image-name": "4-polygon.svg",
+          "name": "4-polygon",
+          "glass": false
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      },
+      "specular": false
+    },
+    {
+      "layers": [
+        {
+          "image-name": "3-lens.png",
+          "name": "3-lens",
+          "glass": false
+        },
+        {
+          "image-name": "2-handle.png",
+          "name": "2-handle",
+          "glass": false
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      },
+      "specular": false
+    },
+    {
+      "layers": [
+        {
+          "image-name": "1-map.svg",
+          "name": "1-map",
+          "glass": false
+        }
+      ],
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      },
+      "specular": false
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}
