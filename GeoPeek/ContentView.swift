@@ -104,9 +104,8 @@ func openDocument(into fileURL: Binding<URL?>, load: WindowLoad) {
     panel.allowedContentTypes      = supportedContentTypes()
     panel.prompt = "Open"
     let editing = forwardEditingKeysToPanel()
-    let response = panel.runModal()
-    if let editing { NSEvent.removeMonitor(editing) }
-    if response == .OK, let url = panel.url {
+    defer { if let editing { NSEvent.removeMonitor(editing) } }
+    if panel.runModal() == .OK, let url = panel.url {
         // Opening the file already on screen must not cancel a paste.
         if isDifferentFile(url, from: fileURL.wrappedValue) {
             load.supersede()
