@@ -103,12 +103,34 @@ func openDocument(into fileURL: Binding<URL?>, load: WindowLoad) {
     panel.allowsMultipleSelection  = false
     panel.allowedContentTypes      = supportedContentTypes()
     panel.prompt = "Open"
-    if panel.runModal() == .OK, let url = panel.url {
+    let editing = forwardEditingKeysToPanel()
+    let response = panel.runModal()
+    if let editing { NSEvent.removeMonitor(editing) }
+    if response == .OK, let url = panel.url {
         // Opening the file already on screen must not cancel a paste.
         if isDifferentFile(url, from: fileURL.wrappedValue) {
             load.supersede()
         }
         fileURL.wrappedValue = url
+    }
+}
+
+/// The Edit menu items are SwiftUI buttons, and SwiftUI does not run those
+/// while a modal panel is up. They would still take ⌘V away from the panel's
+/// search field, so the editing keys go to the panel before the menu.
+@MainActor
+private func forwardEditingKeysToPanel() -> Any? {
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        guard event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command else { return event }
+        let action: Selector
+        switch event.charactersIgnoringModifiers {
+        case "x": action = #selector(NSText.cut(_:))
+        case "c": action = #selector(NSText.copy(_:))
+        case "v": action = #selector(NSText.paste(_:))
+        case "a": action = #selector(NSText.selectAll(_:))
+        default: return event
+        }
+        return NSApp.sendAction(action, to: nil, from: nil) ? nil : event
     }
 }
 

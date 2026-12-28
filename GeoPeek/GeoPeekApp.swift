@@ -74,16 +74,13 @@ struct ViewerCommands: Commands {
                 .keyboardShortcut("x", modifiers: .command)
             Button("Copy") { sendToFocus(#selector(NSText.copy(_:))) }
                 .keyboardShortcut("c", modifiers: .command)
-            // Never disabled: SwiftUI does not re-check that when a panel
-            // opens, and the panel's search field needs ⌘V.
             Button("Paste GeoJSON") {
-                if NSApp.modalWindow == nil, let focusedFile, let windowLoad {
+                if let focusedFile, let windowLoad {
                     pasteGeoJSON(into: focusedFile, load: windowLoad)
-                } else {
-                    sendToFocus(#selector(NSText.paste(_:)))
                 }
             }
             .keyboardShortcut("v", modifiers: .command)
+            .disabled(focusedFile == nil || windowLoad == nil)
             Button("Select All") { sendToFocus(#selector(NSText.selectAll(_:))) }
                 .keyboardShortcut("a", modifiers: .command)
         }
