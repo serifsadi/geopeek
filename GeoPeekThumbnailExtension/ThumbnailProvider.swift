@@ -81,6 +81,10 @@ class ThumbnailProvider: QLThumbnailProvider {
     /// On black, that line comes out close to the icon's own background, so it
     /// does not show as a light frame. Finder also shrinks the thumbnail to
     /// about 7/8, and the edge is wider by as much.
+    ///
+    /// The request does not say who asked. A client that adds no line shows the
+    /// edge as a thin black outline on the dark icon. That is accepted, because
+    /// a lighter edge would bring the light frame back in Finder.
     private static func darkenEdge(of rect: NSRect) {
         let width = 8.0 / 7
         let radius = min(rect.width / 8, 5)
