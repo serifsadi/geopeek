@@ -54,22 +54,30 @@ struct ContentView: View {
             guard let provider = providers.first else { return false }
             // NSURL (not URL) conforms to NSItemProviderReading on macOS
             let load = windowLoad
+            let drop = load.beginDrop()
             _ = provider.loadObject(ofClass: NSURL.self) { (nsurl, _) in
                 guard let url = nsurl as? URL, isSupportedDocument(url) else { return }
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
+                        // The URL arrives after the drop. A paste, another
+                        // file, or Back since then is newer and stays.
                         // Dropping the file already on screen must not cancel a paste.
-                        if isDifferentFile(url, from: fileURL) {
-                            load.supersede()
+                        if load.applyDrop(drop, replacesFile: isDifferentFile(url, from: fileURL)) {
+                            fileURL = url
                         }
-                        fileURL = url
                     }
                 }
             }
             return true
         }
+        .onChange(of: fileURL) { previous, _ in
+            // The page keeps its own copy, so a paste that has left the
+            // window is not needed on disk.
+            if let previous { windowLoad.discardPaste(previous) }
+        }
         .onDisappear {
             windowLoad.supersede()
+            if let fileURL { windowLoad.discardPaste(fileURL) }
         }
     }
 
@@ -95,12 +103,33 @@ func openDocument(into fileURL: Binding<URL?>, load: WindowLoad) {
     panel.allowsMultipleSelection  = false
     panel.allowedContentTypes      = supportedContentTypes()
     panel.prompt = "Open"
+    let editing = forwardEditingKeysToPanel()
+    defer { if let editing { NSEvent.removeMonitor(editing) } }
     if panel.runModal() == .OK, let url = panel.url {
         // Opening the file already on screen must not cancel a paste.
         if isDifferentFile(url, from: fileURL.wrappedValue) {
             load.supersede()
         }
         fileURL.wrappedValue = url
+    }
+}
+
+/// The Edit menu items are SwiftUI buttons, and SwiftUI does not run those
+/// while a modal panel is up. They would still take ⌘V away from the panel's
+/// search field, so the editing keys go to the panel before the menu.
+@MainActor
+private func forwardEditingKeysToPanel() -> Any? {
+    NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        guard event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command else { return event }
+        let action: Selector
+        switch event.charactersIgnoringModifiers {
+        case "x": action = #selector(NSText.cut(_:))
+        case "c": action = #selector(NSText.copy(_:))
+        case "v": action = #selector(NSText.paste(_:))
+        case "a": action = #selector(NSText.selectAll(_:))
+        default: return event
+        }
+        return NSApp.sendAction(action, to: nil, from: nil) ? nil : event
     }
 }
 
@@ -135,12 +164,13 @@ func pasteGeoJSON(into fileURL: Binding<URL?>, load: WindowLoad) {
         let written = await writePastedFile(data)
         guard load.canApply(ticket: ticket, isCancelled: Task.isCancelled) else {
             if case .file(let url)? = written {
-                try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+                PastedFile.remove(url)
             }
             return
         }
         switch written {
         case .file(let url):
+            load.notePaste(url)
             fileURL.wrappedValue = url
         case .failed:
             showPasteError("Could not process clipboard data.")
@@ -157,24 +187,14 @@ func pasteGeoJSON(into fileURL: Binding<URL?>, load: WindowLoad) {
 @concurrent
 private func writePastedFile(_ data: Data) async -> PasteWrite? {
     if Task.isCancelled { return nil }
-    let name = parseGeoJSON(data) != nil ? "Pasted.geojson" : "Pasted.json"
+    let isGeoJSON = parseGeoJSON(data) != nil
     if Task.isCancelled { return nil }
-    // A unique directory keeps two pastes from sharing one window.
-    let directory = URL(fileURLWithPath: NSTemporaryDirectory())
-        .appendingPathComponent("GeoPeek-\(UUID().uuidString)", isDirectory: true)
-    let tempURL = directory.appendingPathComponent(name)
-    do {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try data.write(to: tempURL, options: .atomic)
-    } catch {
-        try? FileManager.default.removeItem(at: directory)
-        return .failed
-    }
+    guard let url = try? PastedFile.write(data, isGeoJSON: isGeoJSON) else { return .failed }
     if Task.isCancelled {
-        try? FileManager.default.removeItem(at: directory)
+        PastedFile.remove(url)
         return nil
     }
-    return .file(tempURL)
+    return .file(url)
 }
 
 private enum PasteWrite: Sendable {
@@ -188,6 +208,28 @@ private enum PasteWrite: Sendable {
 final class WindowLoad {
     private var gate = FileLoadGate()
     private var task: Task<Void, Never>?
+    /// Files this window pasted and has not removed yet. Only these are
+    /// removed, so a temporary file another window opened is left alone.
+    private var pastes: Set<URL> = []
+
+    func beginDrop() -> UInt64 {
+        gate.beginDrop()
+    }
+
+    func applyDrop(_ drop: UInt64, replacesFile: Bool) -> Bool {
+        guard gate.applyDrop(drop, replacesFile: replacesFile) else { return false }
+        if replacesFile { task?.cancel() }
+        return true
+    }
+
+    func notePaste(_ url: URL) {
+        pastes.insert(url)
+    }
+
+    func discardPaste(_ url: URL) {
+        guard pastes.remove(url) != nil else { return }
+        PastedFile.remove(url)
+    }
 
     @discardableResult
     func begin() -> UInt64 {
@@ -309,7 +351,9 @@ struct WelcomeView: View {
 
             Spacer()
         }
-        .padding(40)
+        .padding(.horizontal, 40)
+        // The column has to fit the 500pt minimum height with the title bar.
+        .padding(.vertical, 12)
     }
 
     private var recentColumn: some View {
