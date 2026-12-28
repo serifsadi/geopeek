@@ -66,7 +66,7 @@ class PreviewViewController: NSViewController, QLPreviewingController, WKScriptM
         let fileName = url.lastPathComponent
         let preview = try await Task.detached(priority: .userInitiated) {
             let data = try Data(contentsOf: url)
-            return renderFilePreview(data: data, fileName: fileName)
+            return renderFilePreview(data: data, fileName: fileName, host: .quickLook)
         }.value
 
         let baseURL = Bundle(for: type(of: self)).resourceURL

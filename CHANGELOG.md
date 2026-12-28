@@ -12,6 +12,8 @@
 - The welcome screen fits the smallest window with room above and below.
 - The table opens quickly for files with more than 1,000 features. It draws only the rows near the view. Select All and Copy still copy every row, as tab-separated text. Smaller tables are unchanged.
 - New app icon, with an orange handle and the map behind the magnifier. It fills the same space as other Mac icons at every size. Finder shows the same drawing on GeoJSON, KML, KMZ, and GPX files, without the white border.
+- When Quick Look cannot reach the basemap, the chip says "See the map in GeoPeek". The app, and a basemap server error in Quick Look, still say "Basemap unavailable".
+- MapLibre GL JS is 5.24.2.
 
 ## 1.0.0 - 2026-12-15
 

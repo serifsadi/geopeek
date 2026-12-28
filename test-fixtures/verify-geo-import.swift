@@ -928,8 +928,8 @@ func checkNonFiniteCoordinates() throws {
     try checkPageScript()
 
     let script = try String(contentsOfFile: "Shared/maplibre-gl.js", encoding: .utf8)
-    check(script.contains("\"5.24.1\""), "vendored MapLibre is not 5.24.1")
-    check(!script.contains("5.24.0"), "vendored MapLibre still names 5.24.0")
+    check(script.contains("\"5.24.2\""), "vendored MapLibre is not 5.24.2")
+    check(!script.contains("5.24.1"), "vendored MapLibre still names 5.24.1")
 }
 
 /// Whitespace-separated junk, nan, and inf must not shift the next lon,lat.
@@ -1079,6 +1079,45 @@ func checkFeatureWalk() {
 
 /// The clicked feature comes from a map tile, clipped at the tile edge. The
 /// highlight has to use the whole feature.
+/// Quick Look points to the app only when no server answered.
+func checkBasemapNotice() throws {
+    for (host, unreachable) in [(MapHost.app, "Basemap unavailable"), (.quickLook, "See the map in GeoPeek")] {
+        let page = makeMapHTML(meta: GeoJSONMeta(), host: host)
+        guard let start = page.range(of: "function showBasemapNotice("),
+              let end = page.range(of: "function noteBasemapSuccess("),
+              let applyStart = page.range(of: "function applyBasemap("),
+              let applyEnd = page.range(of: "var mapOptions") else {
+            fail("basemap notice script missing")
+            return
+        }
+        try runNode("""
+        var el = { hidden: true, textContent: '' };
+        var document = { getElementById: function() { return el; } };
+        var window = {};
+        var basemapGeneration = 0, basemapNotedFailure = -1, basemapAppliedGeneration = -1, basemapAppliedURL = '';
+        function basemapURL() { return 'https://example.test/style'; }
+        \(page[start.lowerBound..<end.lowerBound])
+        \(page[applyStart.lowerBound..<applyEnd.lowerBound])
+        async function expect(reply, text) {
+          el.hidden = true;
+          el.textContent = '';
+          globalThis.fetch = reply;
+          applyBasemap(true);
+          await new Promise(function(done) { setTimeout(done, 5); });
+          if (el.hidden || el.textContent !== text) throw new Error(text + ' / ' + el.textContent);
+        }
+        (async function() {
+          await expect(function() { return Promise.reject(new TypeError('Load failed')); }, '\(unreachable)');
+          await expect(async function() { return { ok: false, status: 503 }; }, 'Basemap unavailable');
+          await expect(async function() { return { ok: true, text: async function() { return '{}'; } }; }, 'Basemap unavailable');
+          await expect(async function() { return { ok: true, text: async function() { return '<html>'; } }; }, 'Basemap unavailable');
+          await expect(async function() { return { ok: true, text: function() { return Promise.reject(new TypeError('Load failed')); } }; }, '\(unreachable)');
+          await expect(undefined, 'Basemap unavailable');
+        })().catch(function(e) { console.error(e); process.exit(1); });
+        """, name: "geopeek-basemap.js", label: "basemap notice")
+    }
+}
+
 func checkPageScript() throws {
     let page = makeMapHTML(meta: GeoJSONMeta())
     guard let start = page.range(of: "function highlightData(hit) {"),
@@ -1097,6 +1136,7 @@ func checkPageScript() throws {
     if (hasLocation({ geometry: null }) || hasLocation({}) || hasLocation(undefined)) throw new Error('null geometry');
     if (!hasLocation({ geometry: { type: 'Point', coordinates: [1, 2] } })) throw new Error('geometry');
     """, name: "geopeek-highlight.js", label: "page script")
+    try checkBasemapNotice()
     guard let tableStart = page.range(of: "function tableWindow("),
           let tableEnd = page.range(of: "function buildTable() {") else {
         fail("tableWindow missing")

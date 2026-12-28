@@ -28,7 +28,7 @@
 
 ## Features
 
-- **Interactive Map** — Draws GeoJSON with MapLibre GL JS on an OpenFreeMap basemap. Dark appearance uses the `dark` style; light appearance uses `positron`. If the basemap cannot load, the map shows a "Basemap unavailable" chip and still draws the geometry on a plain background.
+- **Interactive Map** — Draws GeoJSON with MapLibre GL JS on an OpenFreeMap basemap. Dark appearance uses the `dark` style; light appearance uses `positron`. If the basemap cannot load, a chip says so and the map still draws the geometry on a plain background.
 - **Quick Look** — Press Space in Finder on a `.geojson`, `.json`, `.kml`, `.kmz`, or `.gpx` file. A GeoJSON root opens the map. KML, KMZ, and GPX are converted to GeoJSON and drawn the same way.
 - **JSON fallback** — JSON that is not GeoJSON is a read-only colored page (keys, strings, numbers, and literals). Other text is a plain dump, with a "Not valid JSON." line. A file over 5 MB shows a prefix and a truncation note. Quick Look shows this page and does not hand the file to the system JSON preview. The app uses the same page for opened or pasted text that is not GeoJSON.
 - **Thumbnails** — Finder shows a static GeoPeek icon. `.geojson`, `.kml`, `.kmz`, and `.gpx` return the icon without reading the file. `.json` is sniffed for a GeoJSON root type, at most the first 8,192 bytes, and otherwise keeps the system thumbnail.
@@ -79,7 +79,7 @@
 ## Requirements
 
 - **Running GeoPeek** — macOS 15.0 or later
-- **Building from source** — Xcode 16 or later
+- **Building from source** — Xcode 26 or later
 
 ## Installation
 
@@ -129,7 +129,7 @@ killall QuickLookUIService
 brew trust --cask serifsadi/geopeek/geopeek
 ```
 
-**Basemap unavailable.** The chip means the OpenFreeMap style, or a tile, glyph, or sprite it names, did not load. The geometry stays on the plain background. The reason is in the log:
+**Basemap unavailable.** The chip means the OpenFreeMap style, or a tile, glyph, or sprite it names, did not load. The geometry stays on the plain background. macOS limits network access in Quick Look extensions, so the basemap may not load there on some networks. The chip then says "See the map in GeoPeek". The reason is in the log:
 
 ```bash
 log stream --level info --predicate 'subsystem BEGINSWITH "dev.serifsadi.GeoPeek"'
@@ -140,7 +140,7 @@ log stream --level info --predicate 'subsystem BEGINSWITH "dev.serifsadi.GeoPeek
 - SwiftUI for the app (`GeoPeek/GeoPeekApp.swift`, `GeoPeek/ContentView.swift`)
 - AppKit for the Quick Look and thumbnail extensions
 - WebKit (WKWebView)
-- [MapLibre GL JS](https://maplibre.org/) 5.24.1
+- [MapLibre GL JS](https://maplibre.org/) 5.24.2
 - Quick Look and thumbnail extensions
 
 ## Privacy
@@ -159,7 +159,7 @@ Maintainers: see [RELEASING.md](RELEASING.md) for the Developer ID disk image an
 
 ## Acknowledgements
 
-- [MapLibre GL JS](https://maplibre.org/) 5.24.1, [BSD-3-Clause](https://github.com/maplibre/maplibre-gl-js/blob/v5.24.1/LICENSE.txt)
+- [MapLibre GL JS](https://maplibre.org/) 5.24.2, [BSD-3-Clause](https://github.com/maplibre/maplibre-gl-js/blob/v5.24.2/LICENSE.txt)
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [ODbL](https://opendatacommons.org/licenses/odbl/)
 - [OpenMapTiles](https://openmaptiles.org/) schema
 - [OpenFreeMap](https://openfreemap.org/)

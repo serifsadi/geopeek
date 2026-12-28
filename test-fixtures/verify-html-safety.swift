@@ -90,7 +90,7 @@ func checkShippedNotices() throws {
     check(credits.contains("-apple-system"), "About credits are missing the system font")
     check(credits.contains("font-size: 11px"), "About credits are missing the 11px size")
     check(!credits.contains("geopeek://acknowledgements"), "About credits still use a custom URL scheme")
-    check(!credits.contains("BEGIN MAPLIBRE-GL-JS-5.24.1 LICENSE"), "About credits still include the full license")
+    check(!credits.contains("BEGIN MAPLIBRE-GL-JS-5.24.2 LICENSE"), "About credits still include the full license")
     check(!bundled.contains("```"), "bundled notices contain a markdown fence")
     check(!bundled.contains("<!--"), "bundled notices contain an HTML comment")
     check(!bundled.contains("Shared/maplibre"), "bundled notices contain a repo path")
@@ -116,8 +116,8 @@ func checkShippedNotices() throws {
 }
 
 func licenseSlice(_ text: String, _ label: String) -> String {
-    let startMarker = "BEGIN MAPLIBRE-GL-JS-5.24.1 LICENSE"
-    let endMarker = "END MAPLIBRE-GL-JS-5.24.1 LICENSE"
+    let startMarker = "BEGIN MAPLIBRE-GL-JS-5.24.2 LICENSE"
+    let endMarker = "END MAPLIBRE-GL-JS-5.24.2 LICENSE"
     let lines = text.components(separatedBy: "\n")
     guard let start = lines.firstIndex(where: { $0.contains(startMarker) }),
           let end = lines.firstIndex(where: { $0.contains(endMarker) }),
@@ -238,7 +238,12 @@ check(html.contains("https://tiles.openfreemap.org/styles/dark"), "missing OpenF
 check(html.contains("https://tiles.openfreemap.org/styles/positron"), "missing OpenFreeMap positron style")
 check(html.contains("function plainStyle"), "missing plain-background fallback")
 check(html.contains("id=\"basemap-notice\""), "missing basemap notice")
-check(html.contains("el.textContent = 'Basemap unavailable'"), "basemap notice must be set with textContent")
+check(html.contains("el.textContent = answered ? 'Basemap unavailable' : \"Basemap unavailable\""), "basemap notice must be set with textContent")
+let quickLookHTML = makeMapHTML(meta: meta, host: .quickLook)
+check(quickLookHTML.contains("el.textContent = answered ? 'Basemap unavailable' : \"See the map in GeoPeek\""),
+      "Quick Look notice does not point to the app")
+check(quickLookHTML.replacingOccurrences(of: "See the map in GeoPeek", with: "Basemap unavailable") == html,
+      "the Quick Look page differs from the app page in more than the notice")
 check(!html.contains("basemap-notice').innerHTML") && !html.contains("notice.innerHTML"),
       "basemap notice must not be filled with innerHTML")
 check(html.contains("messageHandlers.basemap"), "basemap status is not posted to Swift")
