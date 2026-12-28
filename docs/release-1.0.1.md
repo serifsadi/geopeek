@@ -1,6 +1,6 @@
 # GeoPeek 1.0.1 release
 
-Nothing in this file publishes anything. Run the steps in this order after App Review approves 1.0.1 (6).
+GitHub, Homebrew, and the website were released on 2026-12-28, while 1.0.1 (6) was waiting for App Review. Step 1 follows when Apple approves it. The other steps do not depend on it.
 
 - Commit: `343df59b9f4e8014c431724113a388834c50f30e`. The disk image and the App Store package were both built from it.
 - Disk image: `GeoPeek-1.0.1.dmg`, 4233933 bytes, SHA-256 `2cd895147a27e43d5eeb37b4d7e9dcee8f0f5e8e49c1b20f8c76f7422904167f`, notarized and stapled.
@@ -12,7 +12,7 @@ In App Store Connect, release version 1.0.1, build 6. Its status is Pending Deve
 
 ## 2. Changelog and this pull request
 
-Replace `YYYY-MM-DD` in `CHANGELOG.md` with the release date, then merge the pull request that adds this file. The tag stays on the commit above.
+Set the release date in `CHANGELOG.md`, then merge the pull request that adds this file. The tag stays on the commit above.
 
 ## 3. Tag and GitHub release
 
