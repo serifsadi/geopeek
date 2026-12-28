@@ -1,13 +1,13 @@
 Third-party notices
 
-GeoPeek includes MapLibre GL JS 5.24.1. The map also shows data and tiles from the projects below.
+GeoPeek includes MapLibre GL JS 5.24.2. The map also shows data and tiles from the projects below.
 
-MapLibre GL JS 5.24.1
+MapLibre GL JS 5.24.2
 
 BSD-3-Clause.
-https://github.com/maplibre/maplibre-gl-js/tree/v5.24.1
+https://github.com/maplibre/maplibre-gl-js/tree/v5.24.2
 
-Binary redistributions must include the copyright notice, the conditions, and the disclaimer. The text below is the full license file from tag v5.24.1. It includes MapLibre, Mapbox GL JS v1.13 and earlier, glfx.js, and d3-color.
+Binary redistributions must include the copyright notice, the conditions, and the disclaimer. The text below is the full license file from tag v5.24.2. It includes MapLibre, Mapbox GL JS v1.13 and earlier, glfx.js, and d3-color.
 
 Copyright (c) 2023, MapLibre contributors
 

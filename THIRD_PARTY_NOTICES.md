@@ -1,14 +1,14 @@
 # Third-party notices
 
-GeoPeek bundles MapLibre GL JS 5.24.1 (`Shared/maplibre-gl.js` and `Shared/maplibre-gl.css`). The map also shows data and tiles from the projects below. This file is the source copy of those notices. The app ships the same license as plain text in `ThirdPartyNotices.txt`. About GeoPeek shows one short credit. Help > Acknowledgements opens that text. The Developer ID disk image and the Mac App Store package both contain that app, so both include the notices.
+GeoPeek bundles MapLibre GL JS 5.24.2 (`Shared/maplibre-gl.js` and `Shared/maplibre-gl.css`). The map also shows data and tiles from the projects below. This file is the source copy of those notices. The app ships the same license as plain text in `ThirdPartyNotices.txt`. About GeoPeek shows one short credit. Help > Acknowledgements opens that text. The Developer ID disk image and the Mac App Store package both contain that app, so both include the notices.
 
-## MapLibre GL JS 5.24.1
+## MapLibre GL JS 5.24.2
 
-BSD-3-Clause. Upstream: <https://github.com/maplibre/maplibre-gl-js/tree/v5.24.1> (`LICENSE.txt`).
+BSD-3-Clause. Upstream: <https://github.com/maplibre/maplibre-gl-js/tree/v5.24.2> (`LICENSE.txt`).
 
-Binary redistributions must include the copyright notice, the conditions, and the disclaimer. The text below is the full license file from tag v5.24.1. It includes MapLibre, Mapbox GL JS v1.13 and earlier, glfx.js, and d3-color.
+Binary redistributions must include the copyright notice, the conditions, and the disclaimer. The text below is the full license file from tag v5.24.2. It includes MapLibre, Mapbox GL JS v1.13 and earlier, glfx.js, and d3-color.
 
-<!-- BEGIN MAPLIBRE-GL-JS-5.24.1 LICENSE -->
+<!-- BEGIN MAPLIBRE-GL-JS-5.24.2 LICENSE -->
 
 ```text
 Copyright (c) 2023, MapLibre contributors
@@ -129,7 +129,7 @@ ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-<!-- END MAPLIBRE-GL-JS-5.24.1 LICENSE -->
+<!-- END MAPLIBRE-GL-JS-5.24.2 LICENSE -->
 
 ## OpenStreetMap
 

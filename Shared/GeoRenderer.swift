@@ -446,12 +446,28 @@ enum RenderedPreview: Sendable {
     case nothingToPreview(html: String)
 }
 
+/// Where the map page is shown. Quick Look extensions have no reliable network
+/// access, so the basemap may not load there although it loads in the app.
+enum MapHost {
+    case app
+    case quickLook
+
+    /// Text of the chip that appears only when the basemap did not load.
+    var basemapNotice: String {
+        switch self {
+        case .app: "Basemap unavailable"
+        case .quickLook: "See the map in GeoPeek"
+        }
+    }
+}
+
 /// Map when `data` is GeoJSON; otherwise the read-only fallback. The decision
 /// is the root `type`, never the filename. Positions that MapLibre cannot draw
 /// are removed first. A feature that then has no geometry keeps its properties
 /// with `geometry` null. Filtering does not make the file Not Valid.
 func renderPreview(data: Data,
                    fileName: String,
+                   host: MapHost = .app,
                    maxFallbackBytes: Int = jsonFallbackMaxBytes) -> RenderedPreview {
     if let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) {
         if let root = value as? [String: Any],
@@ -475,7 +491,7 @@ func renderPreview(data: Data,
                 payload = data
             }
             return .map(
-                html: makeMapHTML(meta: meta),
+                html: makeMapHTML(meta: meta, host: host),
                 userScript: geoJSONInjectionScript(base64: payload.base64EncodedString())
             )
         }
@@ -762,18 +778,19 @@ private func cleanMultiPolygon(_ value: Any?) -> (parts: [Any], changed: Bool)? 
 /// overlays uses the nothing-to-preview page.
 func renderFilePreview(data: Data,
                        fileName: String,
+                       host: MapHost = .app,
                        maxFallbackBytes: Int = jsonFallbackMaxBytes) -> RenderedPreview {
     if let kind = GeoImportKind(fileName: fileName) {
         switch importGeoData(data, kind: kind) {
         case .geoJSON(let geoJSON):
-            return renderPreview(data: geoJSON, fileName: fileName, maxFallbackBytes: maxFallbackBytes)
+            return renderPreview(data: geoJSON, fileName: fileName, host: host, maxFallbackBytes: maxFallbackBytes)
         case .nothingToPreview:
             return .nothingToPreview(html: makeNothingToPreviewHTML(kind: kind))
         case .invalid:
             return .invalid(html: makeErrorHTML(format: kind.displayName))
         }
     }
-    return renderPreview(data: data, fileName: fileName, maxFallbackBytes: maxFallbackBytes)
+    return renderPreview(data: data, fileName: fileName, host: host, maxFallbackBytes: maxFallbackBytes)
 }
 
 /// Read-only page for a file that is not GeoJSON.
@@ -1241,10 +1258,11 @@ private func jsonFallbackDocument(fileName: String,
 /// - **Standalone app**: `loadHTMLString(html, baseURL: URL(string:"geopeek://r/"))`
 ///   — a registered `WKURLSchemeHandler` ("geopeek") serves `maplibre-gl.js/.css`
 ///   from the app bundle, bypassing WKWebView's `file://` sandbox restrictions.
-func makeMapHTML(meta: GeoJSONMeta) -> String {
+func makeMapHTML(meta: GeoJSONMeta, host: MapHost = .app) -> String {
     // Counts, bounds, and geometry type names cross into JS as one JSON
     // value. No file-derived string is interpolated into the template.
     let metaJSON = scriptSafeJSONObject(mapMetaObject(meta))
+    let basemapNotice = scriptSafeJSONString(host.basemapNotice)
 
     return """
     <!DOCTYPE html>
@@ -1323,7 +1341,8 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
           font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
           font-size: 12px; font-weight: 600; line-height: 1;
           letter-spacing: -0.01em;
-          white-space: nowrap;
+          max-width: calc(100% - 20px); box-sizing: border-box;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }
 
         #coords-notice {
@@ -1662,7 +1681,7 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
           var el = document.getElementById('basemap-notice');
           if (!el) return;
           // Fixed label. Error text goes to the log, never the page.
-          el.textContent = 'Basemap unavailable';
+          el.textContent = \(basemapNotice);
           el.hidden = false;
         }
 

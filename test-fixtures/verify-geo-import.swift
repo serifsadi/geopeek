@@ -928,8 +928,8 @@ func checkNonFiniteCoordinates() throws {
     try checkPageScript()
 
     let script = try String(contentsOfFile: "Shared/maplibre-gl.js", encoding: .utf8)
-    check(script.contains("\"5.24.1\""), "vendored MapLibre is not 5.24.1")
-    check(!script.contains("5.24.0"), "vendored MapLibre still names 5.24.0")
+    check(script.contains("\"5.24.2\""), "vendored MapLibre is not 5.24.2")
+    check(!script.contains("5.24.1"), "vendored MapLibre still names 5.24.1")
 }
 
 /// Whitespace-separated junk, nan, and inf must not shift the next lon,lat.
