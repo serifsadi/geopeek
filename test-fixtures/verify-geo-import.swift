@@ -1130,6 +1130,12 @@ func checkPageScript() throws {
       if (w.top > at || shown < at + 400) throw new Error('gap at ' + at + ' ' + JSON.stringify(w));
       if (Math.abs(shown + w.bottom - 1e7) > 0.01) throw new Error('height at ' + at);
     });
+    [1000, 1e6].forEach(function(count) {
+      var at = scrollForRow(500.5, 400, count, 40, 1e7);
+      if (Math.abs(rowAtScroll(at, 400, count, 40, 1e7) - 500.5) > 1e-6) throw new Error('round trip ' + count);
+      same(scrollForRow(count, 400, count, 40, 1e7), Math.min(count * 40, 1e7) - 400, 'last row ' + count);
+    });
+    same(scrollForRow(2, 400, 3, 40, 1e7), 0, 'nothing to scroll');
     same(tableText(2), '#\\tType\\ta\\tconstructor\\n1\\tPoint\\tx y z\\t{"b":1}\\n2\\t\\u2014\\t0\\t\\n', 'text');
     same(tableText(1).split('\\n').length, 3, 'first row only');
     """, name: "geopeek-table.js", label: "table")

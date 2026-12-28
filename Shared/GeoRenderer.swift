@@ -1479,6 +1479,10 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
         }
         .windowed .attr-table td { height: 37px; padding-top: 0; padding-bottom: 0; }
         .windowed .attr-table .btn-show-map { display: flex; }
+        #row-sample {
+          position: fixed; top: 0; left: 0; visibility: hidden; pointer-events: none;
+          -webkit-user-select: none; user-select: none;
+        }
         .attr-table tbody.gap tr, .attr-table tbody.gap tr:hover { border: none; background: none; }
         .attr-table tbody.gap td { height: 0; padding: 0; }
         .attr-table td:first-child {
@@ -1942,6 +1946,20 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
           return { first: first, last: last, top: top, bottom: Math.max(0, total - top - drawn) };
         }
 
+        // Row at the top of the view for a scroll offset. Has a fraction.
+        function rowAtScroll(scrollTop, view, count, rowHeight, maxHeight) {
+          var full = count * rowHeight, range = Math.min(full, maxHeight) - view;
+          return range > 0 ? scrollTop * (full - view) / range / rowHeight : 0;
+        }
+
+        // The scroll offset that puts `row` at the top of the view.
+        function scrollForRow(row, view, count, rowHeight, maxHeight) {
+          var full = count * rowHeight;
+          if (full <= view) return 0;
+          var pos = Math.max(0, Math.min(row * rowHeight, full - view));
+          return pos * (Math.min(full, maxHeight) - view) / (full - view);
+        }
+
         function typeText(f) {
           var type = (f.geometry && f.geometry.type) || '\\u2014';
           return typeLabels[type] || type;
@@ -2071,7 +2089,12 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
             '<colgroup>' + widths.map(function(w) { return '<col style="width:' + w + 'px">'; }).join('') + '</colgroup>' +
             head + gap + '<tbody class="rows">' + rowsHTML(0, 50) + '</tbody>' + gap + '</table>';
           drawnFirst = 0; drawnLast = 50;
-          tableRowHeight = 37;
+          var sample = document.getElementById('row-sample') || document.body.appendChild(document.createElement('div'));
+          sample.id = 'row-sample';
+          sample.className = 'windowed';
+          sample.setAttribute('aria-hidden', 'true');
+          sample.innerHTML = '<table class="attr-table"><tbody><tr><td>0</td></tr><tr><td>0</td></tr></tbody></table>';
+          tableRowHeight = sample.querySelector('tr').getBoundingClientRect().height;
           drawRows();
         }
 
@@ -2110,15 +2133,18 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
         // Row height depends on the display scale, so it changes when the window
         // moves to another display. Keeps the same rows in view.
         function measureRows(el) {
-          var rows = el.querySelector('.rows').rows, n = rows.length - 1;
-          var height = (rows[n].getBoundingClientRect().top - rows[0].getBoundingClientRect().top) / n;
+          // WebKit rounds sizes and positions far down a tall page by a pixel
+          // or two, so the row that is measured is outside the table.
+          var height = document.querySelector('#row-sample tr').getBoundingClientRect().height;
           if (!(height > 0) || Math.abs(height - tableRowHeight) < 0.001) return;
-          var at = el.scrollTop * height / tableRowHeight;
+          var view = rowsViewHeight(el);
+          var top  = rowAtScroll(el.scrollTop, view, features.length, tableRowHeight, MAX_TABLE_HEIGHT);
           tableRowHeight = height;
-          if (features.length * height <= MAX_TABLE_HEIGHT) {
-            el.querySelectorAll('.gap tr')[1].style.height = (features.length - drawnFirst) * height + 'px';
-            el.scrollTop = at;
-          }
+          // Makes room to scroll. The caller sets the real heights.
+          var gaps = el.querySelectorAll('.gap tr');
+          gaps[0].style.height = '0px';
+          gaps[1].style.height = Math.min(features.length * height, MAX_TABLE_HEIGHT) + 'px';
+          el.scrollTop = scrollForRow(top, view, features.length, height, MAX_TABLE_HEIGHT);
         }
 
         // Draws the rows for the current scroll position. Rows that stay are
@@ -2172,12 +2198,10 @@ func makeMapHTML(meta: GeoJSONMeta) -> String {
           if (tableRowHeight) {
             var el    = document.getElementById('table-view');
             var view  = rowsViewHeight(el);
-            var full  = features.length * tableRowHeight;
-            var range = Math.min(full, MAX_TABLE_HEIGHT) - view;
-            var pos   = Math.max(0, Math.min((idx + 0.5) * tableRowHeight - view / 2, full - view));
+            var top   = idx + 0.5 - view / 2 / tableRowHeight;
             // The spacers must be in place before the table can scroll there.
             drawRows();
-            el.scrollTop = full > view ? pos * range / (full - view) : 0;
+            el.scrollTop = scrollForRow(top, view, features.length, tableRowHeight, MAX_TABLE_HEIGHT);
             drawRows();
             return;
           }
