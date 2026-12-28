@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.1 - YYYY-MM-DD
 
 - Clicking a feature highlights the whole shape. Before, a large shape was highlighted only inside the map tile that was clicked.
 - A line stops at a position that cannot be drawn and continues after it. Before, the two sides were joined by a stretch that is not in the file. An empty `gx:coord` in a KML track is a gap too. Polygons are unchanged.
